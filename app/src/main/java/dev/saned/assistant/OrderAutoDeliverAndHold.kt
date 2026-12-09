@@ -429,11 +429,17 @@ internal fun OrderInterceptor.dismissHoldPillOnMain() {
         try {
             val v = holdPillView
             val wm = holdPillWindowMgr
-            if (v != null && wm != null) {
-                try { wm.removeViewImmediate(v) } catch (_: Throwable) { try { wm.removeView(v) } catch (_: Throwable) {} }
+            if (v != null) {
+                val p = v.parent
+                if (p is android.view.ViewGroup) {
+                    try { p.removeView(v) } catch (_: Throwable) {}
+                } else if (wm != null) {
+                    try { wm.removeViewImmediate(v) } catch (_: Throwable) { try { wm.removeView(v) } catch (_: Throwable) {} }
+                }
             }
         } catch (_: Throwable) {}
         holdPillView = null
+        holdPillWindowMgr = null
     }
 }
 
@@ -471,8 +477,13 @@ internal fun OrderInterceptor.startFloatingHoldAcceptLoop(
         try {
             val oldV = holdPillView
             val oldWm = holdPillWindowMgr
-            if (oldV != null && oldWm != null) {
-                try { oldWm.removeViewImmediate(oldV) } catch (_: Throwable) {}
+            if (oldV != null) {
+                val p = oldV.parent
+                if (p is android.view.ViewGroup) {
+                    try { p.removeView(oldV) } catch (_: Throwable) {}
+                } else if (oldWm != null) {
+                    try { oldWm.removeViewImmediate(oldV) } catch (_: Throwable) {}
+                }
             }
             val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as? android.view.WindowManager ?: return@post
             val density = ctx.resources.displayMetrics.density
@@ -606,10 +617,51 @@ internal fun OrderInterceptor.startFloatingHoldAcceptLoop(
                 }
             }
 
-            val targetWm = if (useOverlay) wm else (currentActivity?.windowManager ?: wm)
-            targetWm.addView(pill, lp)
-            holdPillView = pill
-            holdPillWindowMgr = targetWm
+            var attached = false
+            if (useOverlay) {
+                try {
+                    wm.addView(pill, lp)
+                    holdPillView = pill
+                    holdPillWindowMgr = wm
+                    attached = true
+                } catch (_: Throwable) {}
+            }
+            if (!attached) {
+                val act = currentActivity
+                val decor = if (act != null && !act.isFinishing && !act.isDestroyed) act.window?.decorView as? android.widget.FrameLayout else null
+                if (decor != null) {
+                    val flp = android.widget.FrameLayout.LayoutParams(
+                        android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                        android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                        android.view.Gravity.TOP or android.view.Gravity.END
+                    ).apply {
+                        topMargin = dp(160f)
+                        marginEnd = dp(12f)
+                    }
+                    pill.setOnTouchListener { v, ev ->
+                        when (ev.action) {
+                            android.view.MotionEvent.ACTION_DOWN -> {
+                                downX = ev.rawX; downY = ev.rawY; startX = v.translationX.toInt(); startY = v.translationY.toInt(); false
+                            }
+                            android.view.MotionEvent.ACTION_MOVE -> {
+                                v.translationX = startX + (ev.rawX - downX)
+                                v.translationY = startY + (ev.rawY - downY)
+                                true
+                            }
+                            else -> false
+                        }
+                    }
+                    decor.addView(pill, flp)
+                    holdPillView = pill
+                    holdPillWindowMgr = null
+                    attached = true
+                } else {
+                    val targetWm = currentActivity?.windowManager ?: wm
+                    targetWm.addView(pill, lp)
+                    holdPillView = pill
+                    holdPillWindowMgr = targetWm
+                }
+            }
         } catch (_: Throwable) {}
     }
 
