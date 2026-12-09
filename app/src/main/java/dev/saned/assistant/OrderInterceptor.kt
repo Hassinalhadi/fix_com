@@ -667,6 +667,7 @@ object OrderInterceptor {
     fun onActivityResumed(activity: Activity) {
         currentActivity = activity
         attachFloatingOverlayToActivity(activity)
+        reattachHoldPillToActivity(activity)
     }
 
     internal fun extractOrderIdFromActivity(activity: Activity): String {
@@ -1600,6 +1601,7 @@ object OrderInterceptor {
               if (activity.packageName == "net.jahez.fleets") {
                   currentActivity = activity
                   attachFloatingOverlayToActivity(activity)
+                  reattachHoldPillToActivity(activity)
               }
           }
           override fun onActivityPaused(activity: Activity) {}
