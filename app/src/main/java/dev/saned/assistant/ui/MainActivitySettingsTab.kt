@@ -444,7 +444,7 @@ internal fun MainActivity.sendPing() {
 internal fun MainActivity.checkPingTimeout() {
     val now = System.currentTimeMillis()
     if (lastPongTimestamp > 0 && (now - lastPongTimestamp) > 4000L) {
-        if (::tvPingStatus.isInitialized) {
+        if (isInit { tvPingStatus }) {
             tvPingStatus.text = tr("🔴 غير متصل (التطبيق مغلق أو غير نشط)", "🔴 Disconnected (Target App Closed or Inactive)")
             tvPingStatus.setTextColor(Color.parseColor("#DC2626"))
             tvPingDetails.text = tr("افتح تطبيق ساند لتفعيل الربط المباشر", "Open the target app to establish real-time link")
@@ -605,7 +605,7 @@ internal fun MainActivity.createAndroidIdCard(): CardView {
             override fun afterTextChanged(s: android.text.Editable?) {
                 val v = s?.toString()?.trim() ?: ""
                 val active = v.isNotEmpty()
-                if (::chkAndroidId.isInitialized) chkAndroidId.isChecked = active
+                if (isInit { chkAndroidId }) chkAndroidId.isChecked = active
                 SettingsStore.setSpoofAndroidId(_act, active)
                 SettingsStore.setSpoofedAndroidId(_act, v)
             }
