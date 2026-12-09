@@ -342,7 +342,7 @@ internal fun MainActivity.createLocationMapCard(parentScroll: ScrollView? = null
         setOnClickListener {
             isTwoPointsEnabledByUser = true
             updateTwoPointSummaryUI()
-            if (::mapWebView.isInitialized) {
+            if (isInit { mapWebView }) {
                 mapWebView.evaluateJavascript(
                     "if(window.setTwoPointsVisible) window.setTwoPointsVisible(true); if(window.buildStreetRoute) window.buildStreetRoute($point1Lat, $point1Lng, $point2Lat, $point2Lng, true);",
                     null
@@ -686,7 +686,7 @@ internal fun MainActivity.createLocationMapCard(parentScroll: ScrollView? = null
 }
 
 internal fun MainActivity.updateTwoPointSummaryUI() {
-    if (!::tvTwoPointSummary.isInitialized) return
+    if (!isInit { tvTwoPointSummary }) return
     if (!isTwoPointsEnabledByUser) {
         tvTwoPointSummary.text = tr(
             "⚪ النقطة 1 والنقطة 2 غير مفعلة حالياً — اضغط على (1️⃣ الاستلام 1) أو (2️⃣ التسليم 2) لتفعيلهما",
@@ -722,7 +722,7 @@ internal fun MainActivity.setMapTapSelectionMode(mode: String) {
         updateRouteMetricsUI()
     }
     updateTwoPointSummaryUI()
-    if (::btnModeTeleport.isInitialized && ::btnModePoint1.isInitialized && ::btnModePoint2.isInitialized) {
+    if (isInit { btnModeTeleport } && isInit { btnModePoint1 } && isInit { btnModePoint2 }) {
         val isTel = mode == "teleport"
         val isP1 = mode == "point1"
         val isP2 = mode == "point2"
@@ -736,7 +736,7 @@ internal fun MainActivity.setMapTapSelectionMode(mode: String) {
         btnModePoint2.setBackgroundColor(Color.parseColor(if (isP2) "#DC2626" else "#CBD5E1"))
         btnModePoint2.setTextColor(if (isP2) Color.WHITE else Color.parseColor("#1E293B"))
     }
-    if (::mapWebView.isInitialized) {
+    if (isInit { mapWebView }) {
         if (mode == "point1" || mode == "point2") {
             mapWebView.evaluateJavascript(
                 "if(window.setTwoPointsVisible) window.setTwoPointsVisible(true); if(window.setClickMode) window.setClickMode('$mode');",
@@ -763,7 +763,7 @@ internal fun MainActivity.swapPoint1AndPoint2() {
     SettingsStore.setPoint2(this, point2Lat, point2Lng)
     updateTwoPointSummaryUI()
     applyImmediateSpoofLocation(point1Lat, point1Lng, panMap = false)
-    if (::mapWebView.isInitialized) {
+    if (isInit { mapWebView }) {
         mapWebView.evaluateJavascript(
             "if(window.buildStreetRoute) window.buildStreetRoute($point1Lat, $point1Lng, $point2Lat, $point2Lng, false);",
             null
@@ -870,7 +870,7 @@ internal fun MainActivity.showEditTwoPointsDialog() {
             SettingsStore.setPoint2(this, point2Lat, point2Lng)
             updateTwoPointSummaryUI()
             applyImmediateSpoofLocation(point1Lat, point1Lng, panMap = false)
-            if (::mapWebView.isInitialized) {
+            if (isInit { mapWebView }) {
                 mapWebView.evaluateJavascript(
                     "if(window.buildStreetRoute) window.buildStreetRoute($point1Lat, $point1Lng, $point2Lat, $point2Lng, true);",
                     null
@@ -884,8 +884,8 @@ internal fun MainActivity.showEditTwoPointsDialog() {
 internal fun MainActivity.applyImmediateSpoofLocation(lat: Double, lng: Double, panMap: Boolean = false) {
     val roundLat = String.format(Locale.US, "%.6f", lat)
     val roundLng = String.format(Locale.US, "%.6f", lng)
-    if (::edtLat.isInitialized) edtLat.setText(roundLat)
-    if (::edtLng.isInitialized) edtLng.setText(roundLng)
+    if (isInit { edtLat }) edtLat.setText(roundLat)
+    if (isInit { edtLng }) edtLng.setText(roundLng)
     point1Lat = lat
     point1Lng = lng
     if (!SettingsStore.isRouteSimActive(this)) {
@@ -893,7 +893,7 @@ internal fun MainActivity.applyImmediateSpoofLocation(lat: Double, lng: Double, 
         SettingsStore.setFakeLng(this, lng)
     }
     SettingsStore.setPoint1(this, lat, lng)
-    if (::chkFakeLoc.isInitialized && !chkFakeLoc.isChecked) {
+    if (isInit { chkFakeLoc } && !chkFakeLoc.isChecked) {
         chkFakeLoc.isChecked = true
     }
     SettingsStore.setFakeLocation(this, true)
@@ -905,7 +905,7 @@ internal fun MainActivity.applyImmediateSpoofLocation(lat: Double, lng: Double, 
         bearing = SettingsStore.getRouteSimBearing(this),
         simActive = isRouteSimRunning && !isRouteSimPaused
     )
-    if (panMap && ::mapWebView.isInitialized) {
+    if (panMap && isInit { mapWebView }) {
         mapWebView.evaluateJavascript("if(window.setDriverPin) window.setDriverPin($lat, $lng, 0, true);", null)
     }
     updateRouteSimBannerUI()
@@ -1501,9 +1501,9 @@ internal fun MainActivity.computeInstantSimulationSpeedKmh(segIdx: Int): Float {
 internal fun MainActivity.updateSimCoordinateInputs(lat: Double, lng: Double, bearing: Float) {
     val rLat = String.format(Locale.US, "%.6f", lat)
     val rLng = String.format(Locale.US, "%.6f", lng)
-    if (::edtLat.isInitialized) edtLat.setText(rLat)
-    if (::edtLng.isInitialized) edtLng.setText(rLng)
-    if (::mapWebView.isInitialized) {
+    if (isInit { edtLat }) edtLat.setText(rLat)
+    if (isInit { edtLng }) edtLng.setText(rLng)
+    if (isInit { mapWebView }) {
         val pct = if (routeTotalMeters > 0) ((routeTraveledMeters / routeTotalMeters) * 100.0).coerceIn(0.0, 100.0) else 0.0
         mapWebView.evaluateJavascript("if(window.setDriverPin) window.setDriverPin($lat, $lng, $bearing, false, $pct);", null)
     }
@@ -1513,7 +1513,7 @@ internal fun MainActivity.startOrResumeRouteSimulation() {
     isTwoPointsEnabledByUser = true
     updateTwoPointSummaryUI()
     if (routeWaypoints.size < 2 || routeTotalMeters <= 0.5) {
-        if (::mapWebView.isInitialized) {
+        if (isInit { mapWebView }) {
             mapWebView.evaluateJavascript(
                 "if(window.buildStreetRoute) window.buildStreetRoute($point1Lat, $point1Lng, $point2Lat, $point2Lng, false);",
                 null
@@ -1534,7 +1534,7 @@ internal fun MainActivity.startOrResumeRouteSimulation() {
         }, 900L)
         return
     }
-    if (::chkFakeLoc.isInitialized && !chkFakeLoc.isChecked) {
+    if (isInit { chkFakeLoc } && !chkFakeLoc.isChecked) {
         Toast.makeText(
             this,
             tr("⚠️ يرجى تشغيل زر (تغيير الموقع / توصيل الطلب المباشر) أولاً لتفعيل التحرك", "⚠️ Please turn ON (Change Location / Direct Order Delivery) first"),
@@ -1553,7 +1553,7 @@ internal fun MainActivity.startOrResumeRouteSimulation() {
     }
     isRouteSimRunning = true
     isRouteSimPaused = false
-    if (::btnPauseRouteSim.isInitialized) {
+    if (isInit { btnPauseRouteSim }) {
         btnPauseRouteSim.visibility = View.VISIBLE
         btnPauseRouteSim.text = "⏸️"
     }
@@ -1581,14 +1581,14 @@ internal fun MainActivity.togglePauseRouteSimulation() {
         val lat = edtLat.text.toString().toDoubleOrNull() ?: SettingsStore.getFakeLat(this)
         val lng = edtLng.text.toString().toDoubleOrNull() ?: SettingsStore.getFakeLng(this)
         SettingsStore.pushLiveLocationStep(this, lat, lng, 0.0f, SettingsStore.getRouteSimBearing(this), false)
-        if (::btnPauseRouteSim.isInitialized) btnPauseRouteSim.text = "▶️"
+        if (isInit { btnPauseRouteSim }) btnPauseRouteSim.text = "▶️"
         Toast.makeText(
             this,
             tr("⏸️ تم إيقاف حركة السيارة مؤقتاً في نفس النقطة", "⏸️ Vehicle movement paused at current point"),
             Toast.LENGTH_SHORT
         ).show()
     } else {
-        if (::btnPauseRouteSim.isInitialized) btnPauseRouteSim.text = "⏸️"
+        if (isInit { btnPauseRouteSim }) btnPauseRouteSim.text = "⏸️"
         mainHandler.post(routeSimTickRunnable)
         Toast.makeText(
             this,
@@ -1604,14 +1604,14 @@ internal fun MainActivity.stopRouteSimulation() {
     isRouteSimPaused = false
     routeTraveledMeters = 0.0
     mainHandler.removeCallbacks(routeSimTickRunnable)
-    val lat = if (::edtLat.isInitialized) (edtLat.text.toString().toDoubleOrNull() ?: SettingsStore.getFakeLat(this)) else SettingsStore.getFakeLat(this)
-    val lng = if (::edtLng.isInitialized) (edtLng.text.toString().toDoubleOrNull() ?: SettingsStore.getFakeLng(this)) else SettingsStore.getFakeLng(this)
+    val lat = if (isInit { edtLat }) (edtLat.text.toString().toDoubleOrNull() ?: SettingsStore.getFakeLat(this)) else SettingsStore.getFakeLat(this)
+    val lng = if (isInit { edtLng }) (edtLng.text.toString().toDoubleOrNull() ?: SettingsStore.getFakeLng(this)) else SettingsStore.getFakeLng(this)
     SettingsStore.setRouteSimActive(this, false)
     if (lat != 0.0 && lng != 0.0 && SettingsStore.isFakeLocation(this)) {
         SettingsStore.pushLiveLocationStep(this, lat, lng, 0.0f, 0.0f, false)
     }
-    if (::btnPauseRouteSim.isInitialized) btnPauseRouteSim.visibility = View.GONE
-    if (::btnStartRouteSim.isInitialized) {
+    if (isInit { btnPauseRouteSim }) btnPauseRouteSim.visibility = View.GONE
+    if (isInit { btnStartRouteSim }) {
         btnStartRouteSim.text = tr("🚗 توصيل الطلب", "🚗 DELIVER ORDER")
     }
     updateRouteSimBannerUI()
@@ -1619,9 +1619,9 @@ internal fun MainActivity.stopRouteSimulation() {
 }
 
 internal fun MainActivity.updateRouteSimBannerUI() {
-    if (!::tvRouteSimStatus.isInitialized) return
-    val lat = if (::edtLat.isInitialized) edtLat.text.toString() else ""
-    val lng = if (::edtLng.isInitialized) edtLng.text.toString() else ""
+    if (!isInit { tvRouteSimStatus }) return
+    val lat = if (isInit { edtLat }) edtLat.text.toString() else ""
+    val lng = if (isInit { edtLng }) edtLng.text.toString() else ""
     when {
         isRouteSimRunning && !isRouteSimPaused -> {
             val remMeters = (routeTotalMeters - routeTraveledMeters).coerceAtLeast(0.0)
@@ -1673,7 +1673,7 @@ internal fun MainActivity.updateRouteSimBannerUI() {
 }
 
 internal fun MainActivity.updateRouteMetricsUI() {
-    if (!::tvRouteMetricsBadge.isInitialized) return
+    if (!isInit { tvRouteMetricsBadge }) return
     val speedSummary = if (isVariableSpeedMode) {
         if (isAr) {
             "بسرعات مختلفة (${routeSimMinSpeedKmh.toInt()}-${routeSimMaxSpeedKmh.toInt()} كم/س)"
