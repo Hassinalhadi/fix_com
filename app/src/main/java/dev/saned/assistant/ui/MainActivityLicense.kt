@@ -98,33 +98,33 @@ internal fun MainActivity.updateLiveLicenseExpiryCountdownUI() {
     val isActive = mainPrefs.getBoolean("jdrv_lic_active", false)
     val expiryMs = mainPrefs.getLong("jdrv_lic_expiry_ms", 0L)
     if (!isActive) {
-        if (::licenseTopBanner.isInitialized) {
+        if (isInit { licenseTopBanner }) {
             licenseTopBanner.visibility = View.GONE
         }
-        if (::tvCardLicenseExpiryBox.isInitialized) {
+        if (isInit { tvCardLicenseExpiryBox }) {
             tvCardLicenseExpiryBox.text = "📅 Expiry Date: Not Activated\n⏳ Remaining: 00d 00h 00m 00s"
             tvCardLicenseExpiryBox.setTextColor(Color.parseColor("#DC2626"))
         }
         return
     }
 
-    if (::licenseTopBanner.isInitialized) {
+    if (isInit { licenseTopBanner }) {
         licenseTopBanner.visibility = View.VISIBLE
     }
 
     if (expiryMs == 0L) {
-        if (::licenseTopBanner.isInitialized) {
+        if (isInit { licenseTopBanner }) {
             licenseTopBanner.background = roundedBg("#064E3B", 0f, "#10B981", 2)
         }
-        if (::tvTopLicenseExpiryDate.isInitialized) {
+        if (isInit { tvTopLicenseExpiryDate }) {
             tvTopLicenseExpiryDate.text = "📅 Expiry Date: Lifetime ♾️"
             tvTopLicenseExpiryDate.setTextColor(Color.WHITE)
         }
-        if (::tvTopLicenseCountdown.isInitialized) {
+        if (isInit { tvTopLicenseCountdown }) {
             tvTopLicenseCountdown.text = "⏳ Never Expires"
             tvTopLicenseCountdown.setTextColor(Color.parseColor("#6EE7B7"))
         }
-        if (::tvCardLicenseExpiryBox.isInitialized) {
+        if (isInit { tvCardLicenseExpiryBox }) {
             tvCardLicenseExpiryBox.text = "📅 Expiry Date: Lifetime ♾️ (Never Expires)\n⏳ Remaining Time: Unlimited"
             tvCardLicenseExpiryBox.setTextColor(Color.parseColor("#047857"))
         }
@@ -148,7 +148,7 @@ internal fun MainActivity.updateLiveLicenseExpiryCountdownUI() {
 
     val isOneDayOrLess = remMs <= 86_400_000L
 
-    if (::licenseTopBanner.isInitialized && lastBannerOneDayState != isOneDayOrLess) {
+    if (isInit { licenseTopBanner } && lastBannerOneDayState != isOneDayOrLess) {
         lastBannerOneDayState = isOneDayOrLess
         licenseTopBanner.background = if (isOneDayOrLess) {
             roundedBg("#7F1D1D", 0f, "#EF4444", 2)
@@ -156,7 +156,7 @@ internal fun MainActivity.updateLiveLicenseExpiryCountdownUI() {
             roundedBg("#0F172A", 0f, "#1E293B", 2)
         }
     }
-    if (::tvTopLicenseExpiryDate.isInitialized) {
+    if (isInit { tvTopLicenseExpiryDate }) {
         tvTopLicenseExpiryDate.text = if (isOneDayOrLess) {
             "⚠️ ONLY 1 DAY LEFT! (Exp: $expDateStr)"
         } else {
@@ -164,11 +164,11 @@ internal fun MainActivity.updateLiveLicenseExpiryCountdownUI() {
         }
         tvTopLicenseExpiryDate.setTextColor(if (isOneDayOrLess) Color.parseColor("#FCA5A5") else Color.parseColor("#E2E8F0"))
     }
-    if (::tvTopLicenseCountdown.isInitialized) {
+    if (isInit { tvTopLicenseCountdown }) {
         tvTopLicenseCountdown.text = "⏳ $countdownStr"
         tvTopLicenseCountdown.setTextColor(if (isOneDayOrLess) Color.parseColor("#FDE047") else Color.parseColor("#34D399"))
     }
-    if (::tvCardLicenseExpiryBox.isInitialized) {
+    if (isInit { tvCardLicenseExpiryBox }) {
         tvCardLicenseExpiryBox.text = if (isOneDayOrLess) {
             "⚠️ WARNING: ONLY 1 DAY REMAINING!\n📅 Expiry Date: $expDateStr\n⏳ Live Countdown: $countdownStr"
         } else {
@@ -897,7 +897,7 @@ internal fun MainActivity.enforceLicenseGateUI() {
             .putInt("jdrv_engine_magic", 0)
             .commit()
         pushLicenseStateToSaned()
-        if (::licenseGateOverlay.isInitialized) {
+        if (isInit { licenseGateOverlay }) {
             licenseGateOverlay.visibility = View.VISIBLE
             tvLicenseGateStatus.text = status.reasonEn
         }
@@ -909,11 +909,11 @@ internal fun MainActivity.enforceLicenseGateUI() {
             .putInt("jdrv_engine_magic", 0x4A44)
             .commit()
         pushLicenseStateToSaned()
-        if (::licenseGateOverlay.isInitialized) {
+        if (isInit { licenseGateOverlay }) {
             licenseGateOverlay.visibility = View.GONE
         }
     }
-    if (::tvSettingsLicenseSummary.isInitialized) {
+    if (isInit { tvSettingsLicenseSummary }) {
         tvSettingsLicenseSummary.text = if (status.isValid) {
             status.reasonEn
         } else {
@@ -1452,7 +1452,7 @@ internal fun MainActivity.createLicenseAndRightsCard(): CardView {
         background = roundedBg("#E2E8F0", 14f)
         setPadding(20, 20, 20, 20)
         setOnClickListener {
-            if (::licenseGateOverlay.isInitialized) {
+            if (isInit { licenseGateOverlay }) {
                 licenseGateOverlay.visibility = View.VISIBLE
             }
         }
