@@ -231,7 +231,6 @@ class XposedProvider : ContentProvider() {
 
         @Synchronized
         fun mergeDiagLogsBatch(ctx: Context, batchText: String) {
-            return
             if (batchText.isBlank()) return
             try {
                 val prefs = ctx.getSharedPreferences(DIAG_PREF_NAME, Context.MODE_PRIVATE)
@@ -265,7 +264,6 @@ class XposedProvider : ContentProvider() {
 
         @Synchronized
         fun appendDiagLog(ctx: Context, logText: String) {
-            return
             if (logText.isBlank()) return
             try {
                 val prefs = ctx.getSharedPreferences(DIAG_PREF_NAME, Context.MODE_PRIVATE)
@@ -289,7 +287,6 @@ class XposedProvider : ContentProvider() {
 
         @Synchronized
         fun getDiagLogs(ctx: Context): String {
-            return ""
             cachedDiagLogText?.let { return it }
             return try {
                 val prefs = ctx.getSharedPreferences(DIAG_PREF_NAME, Context.MODE_PRIVATE)
