@@ -17,7 +17,7 @@ class SanedReceiver : BroadcastReceiver() {
   "dev.saned.assistant.ACTION_DIAG_LOG" -> {
       val logLine = intent.getStringExtra("log_line") ?: ""
       if (logLine.isNotEmpty()) {
-          // diagnostic logging disabled
+          XposedProvider.appendDiagLog(context, logLine)
       }
   }
 
@@ -90,7 +90,7 @@ class SanedReceiver : BroadcastReceiver() {
       try {
           val diagBatch = intent.getStringExtra("diag_logs_batch") ?: ""
           if (diagBatch.isNotEmpty()) {
-              // diagnostic logging disabled
+              XposedProvider.mergeDiagLogsBatch(context, diagBatch)
           }
           val relay = Intent("dev.saned.assistant.UI_PONG_RECEIVED").apply {
               putExtras(intent)
