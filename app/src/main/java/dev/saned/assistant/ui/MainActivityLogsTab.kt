@@ -309,7 +309,7 @@ internal fun MainActivity.buildLogsTabView(): ScrollView {
 }
 
 internal fun MainActivity.refreshDiagLogsUI(force: Boolean = false) {
-    if (!::tvDiagLogConsole.isInitialized) return
+    if (!isInit { tvDiagLogConsole }) return
     if (!force && currentTab != 2) return
     val rawLogs = SettingsStore.getDiagLogs(this)
     val logSig = "${rawLogs.hashCode()}:${rawLogs.length}:$logFilterMode:$isAr"
