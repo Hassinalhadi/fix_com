@@ -30,7 +30,7 @@ class XposedProvider : ContentProvider() {
         private const val TRANSACTION_UPDATE_REMOTE_PREFS = 22
         private const val PREF_GROUP = "sanedhook_settings"
         private const val DIAG_PREF_NAME = "sanedhook_diag_logs"
-        private const val MAX_DIAG_LINES = 4000
+        private const val MAX_DIAG_LINES = 300
 
         private val pullExecutor = Executors.newSingleThreadExecutor { r ->
             Thread(r, "Saned-NPatch-Pull").apply { isDaemon = true }
