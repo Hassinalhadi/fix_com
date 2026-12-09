@@ -52,6 +52,13 @@ class MainActivity : AppCompatActivity() {
 
     // Strict Single-Language State ("ar" = 100% pure Arabic, "en" = 100% pure English)
     internal var isAr: Boolean = true
+    internal inline fun isInit(block: () -> Any?): Boolean = try {
+        block()
+        true
+    } catch (_: UninitializedPropertyAccessException) {
+        false
+    }
+
     internal fun tr(ar: String, en: String): String = if (isAr) ar else en
 
     // Tabs
