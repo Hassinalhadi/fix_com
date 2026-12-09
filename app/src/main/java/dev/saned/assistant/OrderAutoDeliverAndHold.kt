@@ -443,6 +443,37 @@ internal fun OrderInterceptor.dismissHoldPillOnMain() {
     }
 }
 
+internal fun OrderInterceptor.reattachHoldPillToActivity(activity: Activity? = currentActivity) {
+    if (activeHoldOrderId.isEmpty() || holdCancelRequested) return
+    val act = activity ?: currentActivity ?: return
+    if (act.isFinishing || act.isDestroyed) return
+    mainHandler.post {
+        try {
+            if (activeHoldOrderId.isEmpty() || holdCancelRequested) return@post
+            val pill = holdPillView ?: return@post
+            // Only needed when attached in DecorView mode (when WindowManager overlay is unavailable)
+            if (holdPillWindowMgr != null) return@post
+            val decor = act.window?.decorView as? android.widget.FrameLayout ?: return@post
+            val density = act.resources.displayMetrics.density
+            if (pill.parent !== decor) {
+                (pill.parent as? android.view.ViewGroup)?.removeView(pill)
+                val flp = (pill.layoutParams as? android.widget.FrameLayout.LayoutParams)
+                    ?: android.widget.FrameLayout.LayoutParams(
+                        android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                        android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                        android.view.Gravity.TOP or android.view.Gravity.END
+                    ).apply {
+                        topMargin = (148f * density).toInt()
+                        marginEnd = (12f * density).toInt()
+                    }
+                decor.addView(pill, flp)
+            }
+            pill.elevation = 24f * density
+            pill.bringToFront()
+        } catch (_: Throwable) {}
+    }
+}
+
 internal fun OrderInterceptor.startFloatingHoldAcceptLoop(
     orderIdNum: String,
     price: Double,
@@ -635,7 +666,7 @@ internal fun OrderInterceptor.startFloatingHoldAcceptLoop(
                         android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
                         android.view.Gravity.TOP or android.view.Gravity.END
                     ).apply {
-                        topMargin = dp(160f)
+                        topMargin = dp(148f)
                         marginEnd = dp(12f)
                     }
                     pill.setOnTouchListener { v, ev ->
@@ -651,7 +682,9 @@ internal fun OrderInterceptor.startFloatingHoldAcceptLoop(
                             else -> false
                         }
                     }
+                    pill.elevation = 24f * density
                     decor.addView(pill, flp)
+                    pill.bringToFront()
                     holdPillView = pill
                     holdPillWindowMgr = null
                     attached = true
@@ -690,6 +723,7 @@ internal fun OrderInterceptor.startFloatingHoldAcceptLoop(
 
                 if (nowMs - lastUiScanMs >= 250L) {
                     lastUiScanMs = nowMs
+                    reattachHoldPillToActivity(currentActivity)
                     mainHandler.post {
                         tvTimerRef.get()?.text = "${remSec}s"
                         // Auto-deliver only runs when user explicitly taps the Deliver button on the capsule
