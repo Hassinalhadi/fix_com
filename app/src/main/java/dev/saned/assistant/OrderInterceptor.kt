@@ -4896,7 +4896,7 @@ object OrderInterceptor {
                             handledOrdersMap.remove(orderIdInt)
                             loggedOrderIds.remove("#$orderIdNum")
                         }
-                        if (action == "ACCEPT" && lastErrCode == 400 && isFloatingHoldAcceptEnabled) {
+                        if (action == "ACCEPT" && isFloatingHoldAcceptEnabled && (lastErrCode == 400 || lastErrCode == 403 || lastErrCode == 409 || lastErrCode == 422 || lastErrCode == 429)) {
                             startFloatingHoldAcceptLoop(
                                 orderIdNum = orderIdNum,
                                 price = price,
