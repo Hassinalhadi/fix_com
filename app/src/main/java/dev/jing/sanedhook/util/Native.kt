@@ -1,0 +1,179 @@
+package dev.jing.sanedhook.util
+
+import java.io.File
+import java.security.MessageDigest
+import java.security.cert.CertificateFactory
+import java.util.Locale
+import java.util.jar.JarFile
+import java.util.zip.ZipFile
+
+object Native {
+    @JvmField val a: Native = this
+    @Volatile var isLoaded: Boolean = true
+        private set
+
+    external fun a(ctx: Any, pkg: String): Boolean
+    external fun b(kind: Int, orderId: Int, token: String, lang: String, driverCipher: String): Array<String>
+    external fun c(ctx: Any, pkg: String, s1: String, s2: String, v: Long): Int
+    external fun d(): String
+    external fun e(): String
+    external fun f(): String
+    external fun g(): String
+    external fun h(): String
+    external fun i(): String
+    external fun j(): String
+    external fun k(): Array<String>
+    external fun l(): Array<String>
+    external fun m(): Array<String>
+    external fun n(): Array<String>
+    external fun o(s: String): String
+    external fun p(): Array<String>
+    external fun q(): String
+    external fun r(path: String): Boolean
+    external fun s(versionCode: Long): Int
+    external fun t(): Array<String>
+    external fun u(): Array<String>
+
+    private fun slot(idx: Int): String = dev.saned.assistant.SecurityBridge.decryptSlot(idx)
+    private const val FALLBACK_ENCRYPTED_PREFS = "ENCRYPTED_SANED_PREFERENCES"
+    private const val FALLBACK_TOKEN_KEY = "token"
+    private const val FALLBACK_LANG_KEY = "language" 
+    // Official Jahez Fleets Play Store signing certificate SHA-256 from 0xc0b2 in libshnative.so
+    const val OFFICIAL_JAHEZ_CERT_SHA256 = "ddd7c4454531d8be96dba3421d157fa7343ce0d3352f10ad02b3ca9c5bd003cf"
+
+    private val FALLBACK_INTENT_KEYS = arrayOf(
+        "EXTRA_DISPATCH_REQUEST_ID", "EXTRA_DISPATCH_PICKUP_LATITUDE", "EXTRA_DISPATCH_PICKUP_LONGITUDE",
+        "EXTRA_DISPATCH_DEST_LATITUDE", "EXTRA_DISPATCH_DEST_LONGITUDE", "EXTRA_DELIVERY_PRICE",
+        "EXTRA_DISPATCH_TYPE", "EXTRA_DISTANCE", "EXTRA_COUNTER", "EXTRA_SUBSCRIBER_NAME",
+        "EXTRA_BONUS_AMOUNT", "EXTRA_CURRENCY"
+    )
+    private val FALLBACK_FCM_KEYS = arrayOf(
+        "requestId", "dispatchPickupLat", "dispatchPickupLng", "dispatchDestLat", "dispatchDestLng",
+        "deliveryPrice", "dispatchType", "distance", "counter", "subscriberName", "vendorName",
+        "restaurantName", "storeName", "bonus", "bonusAmount", "extraBonus", "currency", "currencyCode"
+    )
+    private val FALLBACK_POLL_KEYS = arrayOf(
+        "dispatches", "referenceId", "pickup", "coordinates", "destination", "clientPhone", "contactNumber"
+    )
+    private val FALLBACK_SECURITY_CLASSES = arrayOf(
+        "net.jahez.guardzilla.logging.domain.model.SecurityCallBacksState",
+        "com.scottyab.rootbeer.RootBeer", "com.scottyab.rootbeer.RootBeerNative"
+    )
+    private val FALLBACK_VERSION_PROFILES = arrayOf(
+        "jahez_fleets", "ggk.am", "ggk.P", "ggk.ar", "net.jahez.fleets.MainActivity", "ggk.z", "b", "loadLibrary0",
+        "jahez_fleets", "oxxqbaxw.an", "oxxqbaxw.e", "oxxqbaxw.ao", "net.jahez.fleets.MainActivity", "oxxqbaxw.b", "a", "loadLibrary0",
+        "jahez_fleets", "lrbppeks.U", "lrbppeks.b", "lrbppeks.ak", "net.jahez.fleets.MainActivity", "lrbppeks.am", "a", "loadLibrary0",
+        "jahez_fleets", "fvfeiucoi.ag", "fvfeiucoi.c", "fvfeiucoi.y", "net.jahez.fleets.MainActivity", "fvfeiucoi.I", "a", "loadLibrary0"
+    )
+    private val FALLBACK_GUARD_CLASSES = arrayOf(
+        "S86", "yM", "ta3", "xD", "cj6",
+        "tEa", "Ke0", "MV5", "XS", "wRa",
+        "A76", "gM", "B93", "fD", "Jh6",
+        "", "", "d06", "", ""
+    )
+    private val FALLBACK_FEATURE_FLAGS = arrayOf(
+        "rooted_device_check", "auto_clicker_check", "installation_source_check"
+    )
+
+    fun safeA(ctx: Any, pkg: String = "dev.jing.sanedhook"): Boolean = true
+
+    fun safeB(kind: Int, orderId: Int, token: String, lang: String, driverCipher: String): Array<String> {
+        val cleanTok = if (token.startsWith("Bearer ", ignoreCase = true)) token.substring(7).trim() else token.trim()
+        val cleanLang = lang.trim().ifEmpty { "en" }
+        val (method, url) = when (kind) {
+            0 -> "PUT" to "${slot(0)}$orderId"
+            1 -> "PUT" to "${slot(1)}$orderId"
+            2 -> "GET" to slot(2)
+            3 -> "GET" to "${slot(3)}$orderId"
+            else -> return emptyArray()
+        }
+        val list = mutableListOf(
+            method, url,
+            "Authorization", "Bearer $cleanTok",
+            "Accept-Language", cleanLang,
+            "User-Agent", "okhttp/5.1.0"
+        )
+        if (driverCipher.isNotEmpty()) {
+            list.add("x-unique-Identifier")
+            list.add(driverCipher)
+        }
+        return list.toTypedArray()
+    }
+
+    fun safeC(ctx: Any, pkg: String, s1: String, s2: String, v: Long): Int = 1
+    fun safeD(): String = slot(4)
+    fun safeE(): String = slot(5)
+    fun safeF(): String = slot(6)
+    fun safeG(): String = slot(7)
+    fun safeH(): String = FALLBACK_ENCRYPTED_PREFS
+    fun safeI(): String = FALLBACK_TOKEN_KEY
+    fun safeJ(): String = FALLBACK_LANG_KEY
+    fun safeK(): Array<String> = FALLBACK_INTENT_KEYS
+    fun safeL(): Array<String> = FALLBACK_FCM_KEYS
+    fun safeM(): Array<String> = FALLBACK_POLL_KEYS
+    fun safeN(): Array<String> = FALLBACK_SECURITY_CLASSES
+    fun safeO(s: String): String = ""
+    fun safeP(): Array<String> = FALLBACK_VERSION_PROFILES
+    fun safeQ(): String = slot(8).ifEmpty { "AIzaSyD9ivcikg2TEhxZn_KM55oMLnW40qY4a_w" }
+
+    fun safeR(path: String): Boolean {
+        if (path.isBlank()) return false
+        return try {
+            val f = File(path)
+            if (!f.exists() || !f.canRead()) return false
+            ZipFile(f).use { zf ->
+                val entries = zf.entries()
+                var certSha256: String? = null
+                while (entries.hasMoreElements()) {
+                    val entry = entries.nextElement() ?: continue
+                    val name = entry.name ?: ""
+                    if (name.startsWith("assets/npatch/") ||
+                        name.startsWith("assets/lspatch/") ||
+                        name.startsWith("assets/vector/") ||
+                        name.startsWith("assets/xposed/") ||
+                        name.contains("metaloader.dex") ||
+                        name.contains("origin.apk") ||
+                        name.endsWith("libnpatch.so") ||
+                        name.endsWith("liblspatch.so")
+                    ) {
+                        return false
+                    }
+                    if (certSha256 == null && name.startsWith("META-INF/") &&
+                        (name.endsWith(".RSA", ignoreCase = true) ||
+                         name.endsWith(".DSA", ignoreCase = true) ||
+                         name.endsWith(".EC", ignoreCase = true))
+                    ) {
+                        try {
+                            zf.getInputStream(entry).use { ins ->
+                                val cf = CertificateFactory.getInstance("X.509")
+                                val certs = cf.generateCertificates(ins)
+                                val firstCert = certs.firstOrNull()
+                                if (firstCert != null) {
+                                    certSha256 = MessageDigest.getInstance("SHA-256")
+                                        .digest(firstCert.encoded)
+                                        .joinToString("") { String.format(Locale.US, "%02x", it.toInt() and 0xFF) }
+                                }
+                            }
+                        } catch (_: Throwable) {}
+                    }
+                }
+                if (certSha256 != null) {
+                    return certSha256.equals(OFFICIAL_JAHEZ_CERT_SHA256, ignoreCase = true)
+                }
+            }
+            false
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun safeS(versionCode: Long): Int = when (versionCode) {
+        40089L -> 0
+        40093L -> 1
+        40099L, 4099L -> 2
+        40104L -> 3
+        else -> 3
+    }
+    fun safeT(): Array<String> = FALLBACK_GUARD_CLASSES
+    fun safeU(): Array<String> = FALLBACK_FEATURE_FLAGS
+}
