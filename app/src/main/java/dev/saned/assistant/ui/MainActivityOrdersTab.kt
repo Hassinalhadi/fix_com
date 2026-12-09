@@ -73,7 +73,7 @@ internal fun MainActivity.buildOrdersTabView(): ScrollView {
         setOnClickListener {
             val nextRun = !SettingsStore.isMasterRunning(_act)
             SettingsStore.setMasterRunning(_act, nextRun)
-            if (::swMaster.isInitialized) swMaster.isChecked = nextRun
+            if (isInit { swMaster }) swMaster.isChecked = nextRun
             refreshOrdersLogUI()
             Toast.makeText(
                 _act,
@@ -501,9 +501,9 @@ internal fun MainActivity.localizeStatusText(rawStatus: String): String {
 }
 
 internal fun MainActivity.refreshOrdersLogUI(forceRebuild: Boolean = false) {
-    if (!::activeOrdersContainer.isInitialized) return
+    if (!isInit { activeOrdersContainer }) return
 
-    if (::tvOrdersSubStatus.isInitialized) {
+    if (isInit { tvOrdersSubStatus }) {
         val isRun = SettingsStore.isMasterRunning(this)
         val isAcc = SettingsStore.isAutoAccept(this)
         val isRej = SettingsStore.isAutoReject(this)
