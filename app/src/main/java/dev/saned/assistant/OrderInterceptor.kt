@@ -5969,7 +5969,7 @@ object OrderInterceptor {
         if (now - lastAlertSoundElapsedMs < 1200L) return
         lastAlertSoundElapsedMs = now
         mainHandler.post {
-            val ctx = currentActivity?.applicationContext ?: cachedAppContext
+            val ctx = currentActivity?.applicationContext ?: appContext
             var playedViaMediaPlayer = false
             try {
                 if (ctx != null) {
