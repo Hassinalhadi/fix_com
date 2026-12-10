@@ -585,7 +585,17 @@ internal fun OrderInterceptor.updateStatusDotBackground(dot: View) {
 
 internal fun OrderInterceptor.normalizeAndExtractEngineKey(raw: String?): String {
     if (raw.isNullOrBlank()) return ""
-    val upper = raw.uppercase(Locale.US)
+    val upper = raw.replace(Regex("\\s+"), "").uppercase(Locale.US)
+    // Support modern ECDSA P-256 keys (JDRV2-... with 122 Base32 chars)
+    val v2Idx = upper.indexOf("JDRV2-")
+    if (v2Idx >= 0) {
+        val tail = upper.substring(v2Idx + 6)
+        val strippedV2 = tail.filter { ENGINE_LIC_ALPHABET.indexOf(it) >= 0 }
+        if (strippedV2.length >= 122) {
+            return "JDRV2-" + strippedV2.substring(0, 122).chunked(4).joinToString("-")
+        }
+    }
+    // Fallback: legacy 1-day trial keys (JDRV-... with 32 Base32 chars)
     val regex = Regex("JDRV-[A-HJ-NP-Z2-9-]{32,45}")
     val candidate = regex.find(upper)?.value ?: upper
     val stripped = candidate.replace("JDRV-", "").replace("JDRV", "")
@@ -798,7 +808,7 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
             card.addView(lockNotice)
 
             val edtDirectKey = android.widget.EditText(activity).apply {
-                hint = "JDRV-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
+                hint = "JDRV2-XXXX-XXXX-..."
                 setHintTextColor(android.graphics.Color.parseColor("#64748B"))
                 setTextColor(android.graphics.Color.WHITE)
                 textSize = 11.5f
@@ -863,8 +873,13 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
                             } catch (_: Throwable) {}
                         }
                     }
-                    if (formatted.isEmpty() || decodeEngineBase32Key(formatted) == null) {
-                        android.widget.Toast.makeText(activity, if (isAr) "❌ يرجى كتابة أو نسخ مفتاح تفعيل صحيح أولاً (JDRV-...)" else "❌ Please enter or copy a valid JDRV key first", android.widget.Toast.LENGTH_SHORT).show()
+                    val keyFormatValid = if (formatted.startsWith("JDRV2-")) {
+                        SecurityBridge.verifyAsymmetricLicenseKey(formatted) != null
+                    } else {
+                        decodeEngineBase32Key(formatted) != null
+                    }
+                    if (formatted.isEmpty() || !keyFormatValid) {
+                        android.widget.Toast.makeText(activity, if (isAr) "❌ يرجى كتابة أو نسخ مفتاح تفعيل صحيح أولاً (JDRV2-...)" else "❌ Please enter or copy a valid JDRV2 key first", android.widget.Toast.LENGTH_SHORT).show()
                         return@setOnClickListener
                     }
                     val prevKey = jdrvLicKey
