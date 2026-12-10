@@ -315,9 +315,9 @@ internal fun OrderInterceptor.autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVi
                 if (act.javaClass.name.contains("IncomingDispatch", true)) {
                     DiagnosticLogger.logWarn("AutoDeliver", "Closing IncomingDispatchActivity to open active order on Home")
                     try { act.finish() } catch (_: Throwable) {}
-                    mainHandler.postDelayed({ autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVisible = false, allowOpenCard = true) }, 450L)
-                    mainHandler.postDelayed({ autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVisible = true, allowOpenCard = false) }, 1100L)
-                    mainHandler.postDelayed({ autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVisible = true, allowOpenCard = false) }, 1750L)
+                    mainHandler.postDelayed({ autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVisible = false, allowOpenCard = true) }, 280L)
+                    mainHandler.postDelayed({ autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVisible = true, allowOpenCard = false) }, 750L)
+                    mainHandler.postDelayed({ autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVisible = true, allowOpenCard = false) }, 1300L)
                     return@runOnUiThread
                 }
                 if (allowOpenCard) {
@@ -417,7 +417,7 @@ internal fun OrderInterceptor.autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVi
                         DiagnosticLogger.logWarn("AutoDeliver", "Swipe gesture finished; waiting for 'Order is Delivered' confirmation")
                     }
                 } catch (_: Throwable) {}
-            }, 240L)
+            }, 150L)
         } catch (t: Throwable) {
             DiagnosticLogger.logWarn("AutoDeliver", "Err: ${t.message}")
         }
