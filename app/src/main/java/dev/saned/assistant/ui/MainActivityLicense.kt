@@ -456,7 +456,7 @@ internal fun MainActivity.evaluateLicenseKey(rawKey: String, activateIfNew: Bool
         )
     }
 
-    val cleanKeyNorm = rawKey.trim().uppercase(Locale.US).replace(" ", "")
+    val cleanKeyNorm = rawKey.replace(Regex("\\s+"), "").uppercase(Locale.US)
     val blockedKeys = mainPrefs.getStringSet("jdrv_remote_blocked_keys_v2", emptySet()) ?: emptySet()
     if (blockedKeys.contains(cleanKeyNorm)) {
         return LicenseStatusResult(
@@ -898,7 +898,10 @@ internal fun MainActivity.enforceLicenseGateUI() {
             .commit()
         pushLicenseStateToSaned()
         if (isInit { licenseGateOverlay }) {
+            isManualKeyChangeOpen = false
             licenseGateOverlay.visibility = View.VISIBLE
+            licenseGateOverlay.bringToFront()
+            btnCloseLicenseOverlay?.visibility = View.GONE
             tvLicenseGateStatus.text = status.reasonEn
         }
     } else {
@@ -910,7 +913,10 @@ internal fun MainActivity.enforceLicenseGateUI() {
             .commit()
         pushLicenseStateToSaned()
         if (isInit { licenseGateOverlay }) {
-            licenseGateOverlay.visibility = View.GONE
+            if (!isManualKeyChangeOpen) {
+                licenseGateOverlay.visibility = View.GONE
+            }
+            btnCloseLicenseOverlay?.visibility = View.VISIBLE
         }
     }
     if (isInit { tvSettingsLicenseSummary }) {
@@ -1055,8 +1061,33 @@ internal fun MainActivity.buildLicenseLockOverlay(): FrameLayout {
     devIdRow.addView(btnCopyDevId)
     actCard.addView(devIdRow)
 
+    val btnCloseOv = TextView(this).apply {
+        text = "✕ Close / Keep Current Key"
+        textSize = 13f
+        typeface = Typeface.DEFAULT_BOLD
+        gravity = Gravity.CENTER
+        setTextColor(Color.parseColor("#E2E8F0"))
+        background = roundedBg("#334155", 12f)
+        setPadding(20, 16, 20, 16)
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            setMargins(0, 0, 0, 18)
+        }
+        visibility = View.GONE
+        setOnClickListener {
+            isManualKeyChangeOpen = false
+            if (isInit { licenseGateOverlay }) {
+                licenseGateOverlay.visibility = View.GONE
+            }
+        }
+    }
+    btnCloseLicenseOverlay = btnCloseOv
+    actCard.addView(btnCloseOv)
+
     val keyLabel = TextView(this).apply {
-        text = "🔑 License Key (JDRV-XXXX-...):"
+        text = "🔑 License Key (JDRV2-XXXX-...):"
         textSize = 13.5f
         typeface = Typeface.DEFAULT_BOLD
         setTextColor(Color.parseColor("#E2E8F0"))
@@ -1065,7 +1096,7 @@ internal fun MainActivity.buildLicenseLockOverlay(): FrameLayout {
     actCard.addView(keyLabel)
 
     edtLicenseGateKey = EditText(this).apply {
-        hint = "JDRV-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
+        hint = "JDRV2-XXXX-XXXX-..."
         setHintTextColor(Color.parseColor("#64748B"))
         setTextColor(Color.WHITE)
         textSize = 14.5f
@@ -1126,9 +1157,10 @@ internal fun MainActivity.buildLicenseLockOverlay(): FrameLayout {
         setPadding(28, 28, 28, 28)
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         setOnClickListener {
-            val inputKey = edtLicenseGateKey.text.toString().trim()
+            val inputKey = edtLicenseGateKey.text.toString().replace(Regex("\\s+"), "")
             val res = evaluateLicenseKey(inputKey, activateIfNew = true)
             if (res.isValid) {
+                isManualKeyChangeOpen = false
                 Toast.makeText(
                     _act,
                     res.reasonEn,
@@ -1453,7 +1485,14 @@ internal fun MainActivity.createLicenseAndRightsCard(): CardView {
         setPadding(20, 20, 20, 20)
         setOnClickListener {
             if (isInit { licenseGateOverlay }) {
+                isManualKeyChangeOpen = true
+                btnCloseLicenseOverlay?.visibility = View.VISIBLE
+                if (isInit { edtLicenseGateKey }) {
+                    edtLicenseGateKey.setText("")
+                    edtLicenseGateKey.requestFocus()
+                }
                 licenseGateOverlay.visibility = View.VISIBLE
+                licenseGateOverlay.bringToFront()
             }
         }
     }
