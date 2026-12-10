@@ -32,6 +32,16 @@ object NotificationHelper {
                         description = "Alerts when 1 day remains before J-Driver license expiration"
                         enableLights(true)
                         enableVibration(true)
+                        val sndUri = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION)
+                        if (sndUri != null) {
+                            setSound(
+                                sndUri,
+                                android.media.AudioAttributes.Builder()
+                                    .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
+                                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                    .build()
+                            )
+                        }
                         lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                     }
                     nm.createNotificationChannel(chan)
