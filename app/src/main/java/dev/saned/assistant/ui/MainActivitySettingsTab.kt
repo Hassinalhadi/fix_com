@@ -922,6 +922,31 @@ internal fun MainActivity.createFiltersCard(): CardView {
     edtMaxDistCust = createInput(SettingsStore.getMaxDistCust(this).let { if (it <= 0.0) "" else it.toString() })
     layout.addView(edtMaxDistCust)
 
+    val filterWatcher = object : android.text.TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+        override fun afterTextChanged(s: android.text.Editable?) {
+            if (isReloadingSettingsUi) return
+            lastManualToggleMs = System.currentTimeMillis()
+            filterAutoSaveRunnable?.let { mainHandler.removeCallbacks(it) }
+            val r = Runnable {
+                try {
+                    val mp = parseLocalizedDouble(edtMinPrice.text.toString())
+                    val mr = parseLocalizedDouble(edtMaxDistRest.text.toString())
+                    val mc = parseLocalizedDouble(edtMaxDistCust.text.toString())
+                    SettingsStore.setMinPrice(_act, mp)
+                    SettingsStore.setMaxDistRest(_act, mr)
+                    SettingsStore.setMaxDistCust(_act, mc)
+                } catch (_: Throwable) {}
+            }
+            filterAutoSaveRunnable = r
+            mainHandler.postDelayed(r, 350L)
+        }
+    }
+    edtMinPrice.addTextChangedListener(filterWatcher)
+    edtMaxDistRest.addTextChangedListener(filterWatcher)
+    edtMaxDistCust.addTextChangedListener(filterWatcher)
+
     isExtraOrderEnabled = SettingsStore.isExtraOrderEnabled(this)
     layout.addView(
         createLabel(
