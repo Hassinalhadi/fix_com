@@ -194,6 +194,24 @@ class MainActivity : AppCompatActivity() {
     internal lateinit var chkAutoAccept: CheckBox
     @Volatile internal var isReloadingSettingsUi: Boolean = false
     @Volatile internal var lastManualToggleMs: Long = 0L
+    @Volatile internal var isManualKeyChangeOpen: Boolean = false
+    internal var btnCloseLicenseOverlay: TextView? = null
+    internal var filterAutoSaveRunnable: Runnable? = null
+
+    internal fun parseLocalizedDouble(raw: String?): Double {
+        if (raw.isNullOrBlank()) return 0.0
+        val normalized = buildString(raw.length) {
+            for (ch in raw.trim()) {
+                when (ch) {
+                    in '٠'..'٩' -> append(('0'.code + (ch.code - '٠'.code)).toChar())
+                    in '۰'..'۹' -> append(('0'.code + (ch.code - '۰'.code)).toChar())
+                    ',', '،', '٫' -> append('.')
+                    else -> append(ch)
+                }
+            }
+        }
+        return normalized.toDoubleOrNull() ?: 0.0
+    }
     internal lateinit var chkAutoReject: CheckBox
     internal lateinit var chkDryRun: CheckBox
     internal lateinit var chkStayInBackground: CheckBox
@@ -1063,9 +1081,10 @@ class MainActivity : AppCompatActivity() {
         val autoAccept = chkAutoAccept.isChecked
         val autoReject = chkAutoReject.isChecked
         val dryRun = false
-        val minPrice = edtMinPrice.text.toString().toDoubleOrNull() ?: 0.0
-        val maxRest = edtMaxDistRest.text.toString().toDoubleOrNull() ?: 0.0
-        val maxCust = edtMaxDistCust.text.toString().toDoubleOrNull() ?: 0.0
+        lastManualToggleMs = System.currentTimeMillis()
+        val minPrice = parseLocalizedDouble(edtMinPrice.text.toString())
+        val maxRest = parseLocalizedDouble(edtMaxDistRest.text.toString())
+        val maxCust = parseLocalizedDouble(edtMaxDistCust.text.toString())
 
         val activePolling = true
         val pollInterval = 0.0f
