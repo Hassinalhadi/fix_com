@@ -837,6 +837,7 @@ internal fun OrderInterceptor.startFloatingHoldAcceptLoop(
                                 decisionReason = "Hold-Accept Auto-Retry Succeeded",
                                 notifyUser = true
                             )
+                            playAlertSound()
                             mainHandler.post {
                                 try {
                                     pillRootRef.get()?.background = android.graphics.drawable.GradientDrawable().apply {
