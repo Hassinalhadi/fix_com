@@ -200,7 +200,7 @@ object SettingsStore {
             .putString("min_price", value.toString())
             .putString("min_order_price", value.toString())
             .putBoolean("price_gate_enabled", value > 0.0)
-            .apply()
+            .commit()
         broadcastSettings(context)
     }
 
@@ -212,7 +212,7 @@ object SettingsStore {
             .putString("max_dist_rest", value.toString())
             .putString("max_dist_to_restaurant", value.toString())
             .putBoolean("restaurant_gate_enabled", value > 0.0)
-            .apply()
+            .commit()
         broadcastSettings(context)
     }
 
@@ -224,7 +224,7 @@ object SettingsStore {
             .putString("max_dist_cust", value.toString())
             .putString("max_dist_restaurant_to_customer", value.toString())
             .putBoolean("customer_gate_enabled", value > 0.0)
-            .apply()
+            .commit()
         broadcastSettings(context)
     }
 
