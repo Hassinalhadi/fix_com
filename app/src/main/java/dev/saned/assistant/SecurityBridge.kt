@@ -168,6 +168,22 @@ object SecurityBridge {
     @JvmStatic external fun nativeDecryptSlot(certSha256: ByteArray?, allowEmbedded: Boolean, slotIdx: Int): ByteArray?
     @JvmStatic external fun nativeComputeHmacSha256(certSha256: ByteArray?, allowEmbedded: Boolean, msg: ByteArray): ByteArray?
     @JvmStatic external fun nativeBuildTrialPayload20(certSha256: ByteArray?, devHash: Int, nonceSeed: ByteArray): ByteArray?
+    @JvmStatic external fun nativeVerifyEnvironment(): Boolean
+
+    @JvmStatic
+    fun isEnvironmentSafe(): Boolean {
+        try {
+            if (android.os.Debug.isDebuggerConnected() || android.os.Debug.waitingForDebugger()) {
+                return false
+            }
+        } catch (_: Throwable) {}
+        if (tryLoadNative(null)) {
+            try {
+                if (!nativeVerifyEnvironment()) return false
+            } catch (_: Throwable) {}
+        }
+        return true
+    }
 
     // Kotlin crypto fallback secrets removed — native libjdriver_sec.so only
 
