@@ -311,23 +311,28 @@ internal fun MainActivity.buildLogsTabView(): ScrollView {
 internal fun MainActivity.refreshDiagLogsUI(force: Boolean = false) {
     if (!isInit { tvDiagLogConsole }) return
     if (!force && currentTab != 2) return
-    val rawLogs = SettingsStore.getDiagLogs(this)
-    val logSig = "${rawLogs.hashCode()}:${rawLogs.length}:$logFilterMode:$isAr"
-    if (!force && logSig == lastRenderedLogsSignature) return
-    lastRenderedLogsSignature = logSig
-    if (rawLogs.isBlank()) {
-        tvDiagLogSummary.text = tr(
-            "🟢 جاهز لالتقاط سجل صيد وقبول الطلبات — افتح تطبيق ساند الآن",
-            "🟢 Ready to capture order catching & acceptance logs — Open Saned now"
-        )
-        tvDiagLogSummary.setTextColor(Color.parseColor("#059669"))
-        tvDiagLogConsole.text = tr(
-            "لا توجد سجلات بعد.\nافتح تطبيق ساند الآن وسيظهر هنا فوراً كيف يتم صيد الطلبات (FCM / شاشة الطلب / السيرفر) وكيف يعمل نظام القبول خطوة بخطوة.",
-            "No logs recorded yet.\nOpen the target app now and every order catch, decision gate, and API response will appear here."
-        )
-        tvDiagLogConsole.setTextColor(Color.parseColor("#94A3B8"))
-        return
-    }
+    val filterSnap = logFilterMode
+    uiBgExecutor.execute {
+        val rawLogs = SettingsStore.getDiagLogs(this)
+        val logSig = "${rawLogs.hashCode()}:${rawLogs.length}:$filterSnap:$isAr"
+        if (!force && logSig == lastRenderedLogsSignature) return@execute
+        if (rawLogs.isBlank()) {
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                lastRenderedLogsSignature = logSig
+                tvDiagLogSummary.text = tr(
+                    "🟢 جاهز لالتقاط سجل صيد وقبول الطلبات — افتح تطبيق ساند الآن",
+                    "🟢 Ready to capture order catching & acceptance logs — Open Saned now"
+                )
+                tvDiagLogSummary.setTextColor(Color.parseColor("#059669"))
+                tvDiagLogConsole.text = tr(
+                    "لا توجد سجلات بعد.\nافتح تطبيق ساند الآن وسيظهر هنا فوراً كيف يتم صيد الطلبات (FCM / شاشة الطلب / السيرفر) وكيف يعمل نظام القبول خطوة بخطوة.",
+                    "No logs recorded yet.\nOpen the target app now and every order catch, decision gate, and API response will appear here."
+                )
+                tvDiagLogConsole.setTextColor(Color.parseColor("#94A3B8"))
+            }
+            return@execute
+        }
 
     val lines = rawLogs.lines()
     val crashCount = lines.count { it.contains("[CRASH]") }
@@ -337,19 +342,18 @@ internal fun MainActivity.refreshDiagLogsUI(force: Boolean = false) {
         it.contains("[OrderCatch]") || it.contains("[OrderDecision]") || it.contains("[DirectApi]") || it.contains("[HTTP-TRACE]") || it.contains("[429-DIAG]") || it.contains("[OkHttp-Hook]") || it.contains("[AppOkHttp]") || it.contains("[UiAcceptDiag]") || it.contains("[FCM]") || it.contains("[IncomingDispatchActivity]")
     }
 
-    if (crashCount > 0 || errCount > 0) {
-        tvDiagLogSummary.text = tr(
+    val summaryText = if (crashCount > 0 || errCount > 0) {
+        tr(
             "📊 أحداث الطلبات: $orderEventCount | ⚠️ تنبيهات: $warnCount | 🚨 أخطاء: ${errCount + crashCount} (إجمالي ${lines.size} سطر)",
             "📊 Order events: $orderEventCount | ⚠️ Warnings: $warnCount | 🚨 Errors: ${errCount + crashCount} (Total ${lines.size} lines)"
         )
-        tvDiagLogSummary.setTextColor(Color.parseColor("#DC2626"))
     } else {
-        tvDiagLogSummary.text = tr(
+        tr(
             "✅ السجل نشط (أحداث الطلبات: $orderEventCount | تنبيهات: $warnCount | إجمالي ${lines.size} سطر)",
             "✅ Logger active (Order events: $orderEventCount | Warnings: $warnCount | Total ${lines.size} lines)"
         )
-        tvDiagLogSummary.setTextColor(Color.parseColor("#059669"))
     }
+    val summaryColor = if (crashCount > 0 || errCount > 0) Color.parseColor("#DC2626") else Color.parseColor("#059669")
 
     val displayText = when (logFilterMode) {
         1 -> {
@@ -400,8 +404,15 @@ internal fun MainActivity.refreshDiagLogsUI(force: Boolean = false) {
         else -> rawLogs
     }
 
-    tvDiagLogConsole.text = displayText
-    tvDiagLogConsole.setTextColor(
-        if (crashCount > 0) Color.parseColor("#FCA5A5") else Color.parseColor("#38BDF8")
-    )
+    runOnUiThread {
+        if (isFinishing || isDestroyed) return@runOnUiThread
+        lastRenderedLogsSignature = logSig
+        tvDiagLogSummary.text = summaryText
+        tvDiagLogSummary.setTextColor(summaryColor)
+        tvDiagLogConsole.text = displayText
+        tvDiagLogConsole.setTextColor(
+            if (crashCount > 0) Color.parseColor("#FCA5A5") else Color.parseColor("#38BDF8")
+        )
+    }
+    }
 }
