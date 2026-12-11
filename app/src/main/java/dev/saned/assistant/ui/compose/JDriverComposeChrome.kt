@@ -248,25 +248,7 @@ fun JDriverBottomNavBar(
                         unselectedTextColor = Color(0xFF64748B)
                     )
                 )
-                NavigationBarItem(
-                    selected = selectedTab == 2,
-                    onClick = { onSelectTab(2) },
-                    icon = { Icon(Icons.Rounded.List, contentDescription = null) },
-                    label = {
-                        Text(
-                            text = if (isAr) "السجلات" else "Logs",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp
-                        )
-                    },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = Color(0xFF0284C7),
-                        selectedTextColor = Color(0xFF0284C7),
-                        indicatorColor = Color(0xFFE0F2FE),
-                        unselectedIconColor = Color(0xFF64748B),
-                        unselectedTextColor = Color(0xFF64748B)
-                    )
-                )
+
             }
         }
     }
