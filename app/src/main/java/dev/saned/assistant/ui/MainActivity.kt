@@ -324,15 +324,6 @@ class MainActivity : AppCompatActivity() {
         }
         topBar.addView(appTitle)
 
-        val btnTopLogs = TextView(this).apply {
-            text = "📋"
-            textSize = 18f
-            setPadding(20, 10, 20, 10)
-            setOnClickListener { switchTab(2) }
-        }
-        btnTopLogs.visibility = View.GONE
-        topBar.addView(btnTopLogs)
-
         val btnTopSim = TextView(this).apply {
             text = "⚡"
             textSize = 18f
@@ -473,33 +464,6 @@ class MainActivity : AppCompatActivity() {
         }
         navSettingsBtn.addView(navSettingsIconBg)
         navSettingsBtn.addView(navSettingsLabel)
-
-        navLogsBtn = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            setOnClickListener { switchTab(2) }
-        }
-        navLogsBtn.setPadding(0, 4, 0, 4)
-        navLogsIconBg = TextView(this).apply {
-            text = "📋"
-            textSize = 19f
-            gravity = Gravity.CENTER
-            textAlignment = View.TEXT_ALIGNMENT_CENTER
-            setPadding(30, 6, 30, 6)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-        }
-        navLogsLabel = TextView(this).apply {
-            text = tr("السجلات", "Logs")
-            textSize = 13.5f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            textAlignment = View.TEXT_ALIGNMENT_CENTER
-            setPadding(0, 2, 0, 0)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-        }
-        navLogsBtn.addView(navLogsIconBg)
-        navLogsBtn.addView(navLogsLabel)
 
         navMapBtn = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
