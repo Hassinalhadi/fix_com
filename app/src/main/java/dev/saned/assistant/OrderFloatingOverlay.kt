@@ -971,7 +971,7 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
             card.addView(btnOpenToActivate)
 
             val btnWaBuy = TextView(activity).apply {
-                text = if (isAr) "💬 شراء مفتاح واتساب (+966505812141)" else "💬 Buy Key via WhatsApp (+966505812141)"
+                text = if (isAr) "💬 شراء مفتاح واتساب (+917275844786)" else "💬 Buy Key via WhatsApp (+917275844786)"
                 textSize = 12.5f
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
                 gravity = android.view.Gravity.CENTER
@@ -1000,7 +1000,7 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
                             } catch (_: Throwable) { SecurityBridge.getImmutableHardwareTrialId() }
                         }
                         val waMsg = if (isAr) "مرحباً، أريد شراء مفتاح J-Driver\nDevice ID: $devId" else "Hi, I need to buy a J-Driver key\nDevice ID: $devId"
-                        val uri = android.net.Uri.parse("https://api.whatsapp.com/send?phone=966505812141&text=" + android.net.Uri.encode(waMsg))
+                        val uri = android.net.Uri.parse("https://api.whatsapp.com/send?phone=917275844786&text=" + android.net.Uri.encode(waMsg))
                         activity.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     } catch (_: Throwable) {}
                 }
