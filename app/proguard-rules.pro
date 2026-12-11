@@ -159,4 +159,3 @@
     public static void checkFieldIsNotNull(...);
 
 }
-
