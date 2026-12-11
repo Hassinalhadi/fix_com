@@ -5970,62 +5970,20 @@ object OrderInterceptor {
         if (now - lastAlertSoundElapsedMs < 1200L) return
         lastAlertSoundElapsedMs = now
         mainHandler.post {
-            val ctx = currentActivity?.applicationContext ?: appContext
-            var playedViaMediaPlayer = false
             try {
-                if (ctx != null) {
-                    val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-                    val notifVol = am?.getStreamVolume(AudioManager.STREAM_NOTIFICATION) ?: 1
-                    val usage = if (notifVol > 0) {
-                        android.media.AudioAttributes.USAGE_NOTIFICATION_EVENT
-                    } else {
-                        android.media.AudioAttributes.USAGE_ALARM
-                    }
-                    val uri = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION)
-                        ?: android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM)
-                    if (uri != null) {
-                        val mp = MediaPlayer()
-                        mp.setAudioAttributes(
-                            android.media.AudioAttributes.Builder()
-                                .setUsage(usage)
-                                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                                .build()
-                        )
-                        mp.setDataSource(ctx, uri)
-                        mp.setVolume(1.0f, 1.0f)
-                        mp.setOnCompletionListener { player ->
-                            try { player.release() } catch (_: Throwable) {}
-                        }
-                        mp.setOnErrorListener { player, _, _ ->
-                            try { player.release() } catch (_: Throwable) {}
-                            true
-                        }
-                        mp.prepare()
-                        mp.start()
-                        mainHandler.postDelayed({
-                            try { if (mp.isPlaying) mp.stop() } catch (_: Throwable) {}
-                            try { mp.release() } catch (_: Throwable) {}
-                        }, 3000L)
-                        playedViaMediaPlayer = true
-                    }
+                val ctx = currentActivity?.applicationContext ?: appContext
+                val am = ctx?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                val stream = if ((am?.getStreamVolume(AudioManager.STREAM_NOTIFICATION) ?: 1) > 0) {
+                    AudioManager.STREAM_NOTIFICATION
+                } else {
+                    AudioManager.STREAM_ALARM
                 }
+                val toneGen = ToneGenerator(stream, 100)
+                toneGen.startTone(ToneGenerator.TONE_PROP_BEEP2, 300)
+                mainHandler.postDelayed({
+                    try { toneGen.release() } catch (_: Throwable) {}
+                }, 700L)
             } catch (_: Throwable) {}
-
-            if (!playedViaMediaPlayer) {
-                try {
-                    val am = ctx?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-                    val stream = if ((am?.getStreamVolume(AudioManager.STREAM_NOTIFICATION) ?: 1) > 0) {
-                        AudioManager.STREAM_NOTIFICATION
-                    } else {
-                        AudioManager.STREAM_ALARM
-                    }
-                    val toneGen = ToneGenerator(stream, 100)
-                    toneGen.startTone(ToneGenerator.TONE_PROP_BEEP2, 450)
-                    mainHandler.postDelayed({
-                        try { toneGen.release() } catch (_: Throwable) {}
-                    }, 900L)
-                } catch (_: Throwable) {}
-            }
         }
     }
     @Volatile internal var pinnedSanedEdgeAddrs: List<java.net.InetAddress> = emptyList()
