@@ -230,69 +230,13 @@ class XposedProvider : ContentProvider() {
         }
 
         @Synchronized
-        fun mergeDiagLogsBatch(ctx: Context, batchText: String) {
-            if (batchText.isBlank()) return
-            try {
-                val prefs = ctx.getSharedPreferences(DIAG_PREF_NAME, Context.MODE_PRIVATE)
-                val existing = cachedDiagLogText ?: (prefs.getString("diag_log_text", "") ?: "")
-                val existingLines = if (existing.isEmpty()) mutableListOf() else existing.lines().toMutableList()
-                val existingSet = existingLines.toHashSet()
-                var added = false
-                for (line in batchText.lines()) {
-                    if (line.isNotBlank() && !existingSet.contains(line)) {
-                        existingLines.add(line)
-                        existingSet.add(line)
-                        added = true
-                    }
-                }
-                if (added) {
-                    val trimmed = if (existingLines.size > MAX_DIAG_LINES) {
-                        existingLines.takeLast(MAX_DIAG_LINES).joinToString("\n")
-                    } else {
-                        existingLines.joinToString("\n")
-                    }
-                    cachedDiagLogText = trimmed
-                    prefs.edit().putString("diag_log_text", trimmed).apply()
-                    val now = SystemClock.elapsedRealtime()
-                    if (now - lastDiagBroadcastRealtime >= 500L) {
-                        lastDiagBroadcastRealtime = now
-                        ctx.sendBroadcast(Intent("dev.saned.assistant.UI_REFRESH_LOGS"))
-                    }
-                }
-            } catch (_: Throwable) {}
-        }
+        fun mergeDiagLogsBatch(ctx: Context, batchText: String) {}
 
         @Synchronized
-        fun appendDiagLog(ctx: Context, logText: String) {
-            if (logText.isBlank()) return
-            try {
-                val prefs = ctx.getSharedPreferences(DIAG_PREF_NAME, Context.MODE_PRIVATE)
-                val existing = cachedDiagLogText ?: (prefs.getString("diag_log_text", "") ?: "")
-                val combined = if (existing.isEmpty()) logText.trimEnd() else "$existing\n${logText.trimEnd()}"
-                val lines = combined.lines()
-                val trimmed = if (lines.size > MAX_DIAG_LINES) {
-                    lines.takeLast(MAX_DIAG_LINES).joinToString("\n")
-                } else {
-                    combined
-                }
-                cachedDiagLogText = trimmed
-                prefs.edit().putString("diag_log_text", trimmed).apply()
-                val now = SystemClock.elapsedRealtime()
-                if (now - lastDiagBroadcastRealtime >= 600L) {
-                    lastDiagBroadcastRealtime = now
-                    ctx.sendBroadcast(Intent("dev.saned.assistant.UI_REFRESH_LOGS"))
-                }
-            } catch (_: Throwable) {}
-        }
+        fun appendDiagLog(ctx: Context, logText: String) {}
 
         @Synchronized
-        fun getDiagLogs(ctx: Context): String {
-            cachedDiagLogText?.let { return it }
-            return try {
-                val prefs = ctx.getSharedPreferences(DIAG_PREF_NAME, Context.MODE_PRIVATE)
-                (prefs.getString("diag_log_text", "") ?: "").also { cachedDiagLogText = it }
-            } catch (_: Throwable) { "" }
-        }
+        fun getDiagLogs(ctx: Context): String = "" 
 
         @Synchronized
         fun clearCachedOrders(ctx: Context) {
@@ -352,14 +296,7 @@ class XposedProvider : ContentProvider() {
         }
 
         @Synchronized
-        fun clearDiagLogs(ctx: Context) {
-            try {
-                cachedDiagLogText = ""
-                val prefs = ctx.getSharedPreferences(DIAG_PREF_NAME, Context.MODE_PRIVATE)
-                prefs.edit().putString("diag_log_text", "").apply()
-                ctx.sendBroadcast(Intent("dev.saned.assistant.UI_REFRESH_LOGS"))
-            } catch (_: Throwable) {}
-        }
+        fun clearDiagLogs(ctx: Context) {}
 
         fun syncToLSPosedRemotePrefs(context: Context) {
             val binder = serviceBinder
