@@ -65,13 +65,9 @@ class MainActivity : AppCompatActivity() {
     internal lateinit var tabOrdersView: ScrollView
     internal lateinit var tabMapView: ScrollView
     internal lateinit var tabSettingsView: ScrollView
-    internal lateinit var tabLogsView: ScrollView
     internal lateinit var navMapBtn: LinearLayout
     internal lateinit var navMapIconBg: TextView
     internal lateinit var navMapLabel: TextView
-    internal lateinit var navLogsBtn: LinearLayout
-    internal lateinit var navLogsIconBg: TextView
-    internal lateinit var navLogsLabel: TextView
     internal lateinit var tvDiagLogConsole: TextView
     internal lateinit var tvDiagLogSummary: TextView
     internal var filterErrorsOnly: Boolean = false
@@ -109,7 +105,6 @@ class MainActivity : AppCompatActivity() {
         Thread(r, "Saned-UI-Worker").apply { isDaemon = true }
     }
     internal var lastRenderedOrdersSignature: String = ""
-    internal var lastRenderedLogsSignature: String = ""
     internal var lastReceivedBatchHash: Int = 0
     @Volatile internal var lastPushedLicenseElapsedMs: Long = 0L
     @Volatile internal var lastPushedLicenseSig: String = ""
@@ -410,12 +405,10 @@ class MainActivity : AppCompatActivity() {
         tabOrdersView = buildOrdersTabView()
         tabMapView = buildMapTabView()
         tabSettingsView = buildSettingsTabView()
-        tabLogsView = buildLogsTabView()
 
         contentFrame.addView(tabOrdersView)
         contentFrame.addView(tabMapView)
         contentFrame.addView(tabSettingsView)
-        contentFrame.addView(tabLogsView)
         rootContainer.addView(contentFrame)
 
         // ================= BOTTOM NAVIGATION BAR (LARGE ONE-HANDED THUMB TARGETS) =================
@@ -538,8 +531,6 @@ class MainActivity : AppCompatActivity() {
         bottomNav.addView(navOrdersBtn)
         bottomNav.addView(navMapBtn)
         bottomNav.addView(navSettingsBtn)
-        navLogsBtn.visibility = View.GONE
-        bottomNav.addView(navLogsBtn)
         val composeBottomNav = ComposeView(this).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
@@ -592,21 +583,17 @@ class MainActivity : AppCompatActivity() {
         composeSelectedTab.intValue = tabIndex
         tabOrdersView.visibility = if (tabIndex == 0) View.VISIBLE else View.GONE
         tabSettingsView.visibility = if (tabIndex == 1) View.VISIBLE else View.GONE
-        tabLogsView.visibility = if (tabIndex == 2) View.VISIBLE else View.GONE
         tabMapView.visibility = if (tabIndex == 3) View.VISIBLE else View.GONE
 
         navOrdersIconBg.background = if (tabIndex == 0) roundedBg("#EDE9FE", 18f) else null
         navMapIconBg.background = if (tabIndex == 3) roundedBg("#D1FAE5", 18f) else null
         navSettingsIconBg.background = if (tabIndex == 1) roundedBg("#FEF3C7", 18f) else null
-        navLogsIconBg.background = if (tabIndex == 2) roundedBg("#E0F2FE", 18f) else null
 
         navOrdersLabel.setTextColor(Color.parseColor(if (tabIndex == 0) "#4F46E5" else "#6366F1"))
         navMapLabel.setTextColor(Color.parseColor(if (tabIndex == 3) "#059669" else "#10B981"))
         navSettingsLabel.setTextColor(Color.parseColor(if (tabIndex == 1) "#D97706" else "#F59E0B"))
-        navLogsLabel.setTextColor(Color.parseColor(if (tabIndex == 2) "#0284C7" else "#38BDF8"))
 
         if (tabIndex == 0) refreshOrdersLogUI()
-        if (tabIndex == 2) refreshDiagLogsUI(force = true)
         if (::mapWebView.isInitialized) {
             if (tabIndex == 3) {
                 try {
@@ -1160,8 +1147,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 "dev.saned.assistant.UI_REFRESH_LOGS", "dev.saned.assistant.ACTION_DIAG_LOG" -> {
-                    refreshDiagLogsUI()
-                }
+                            }
                 "dev.jing.sanedhook.b" -> {
                     val ordersJson = intent.getStringExtra("o")
                     if (!ordersJson.isNullOrEmpty()) {
@@ -1190,15 +1176,6 @@ class MainActivity : AppCompatActivity() {
                 lastReceivedBatchHash = bHash
                 uiBgExecutor.execute {
                     mergeOrdersBatchInPlaceUi(batchJson)
-                }
-            }
-        }
-        val pongDiagBatch = intent.getStringExtra("diag_logs_batch") ?: ""
-        if (pongDiagBatch.isNotEmpty()) {
-            uiBgExecutor.execute {
-                io.github.libxposed.service.XposedProvider.mergeDiagLogsBatch(this@MainActivity, pongDiagBatch)
-                if (currentTab == 2) {
-                    runOnUiThread { refreshDiagLogsUI(force = true) }
                 }
             }
         }
@@ -1370,7 +1347,6 @@ class MainActivity : AppCompatActivity() {
         syncRemoteKillSwitchAsync()
         reloadSettingsIntoUI()
         refreshOrdersLogUI()
-        refreshDiagLogsUI()
         SettingsStore.broadcastSettings(this)
 
         try {
@@ -1378,7 +1354,6 @@ class MainActivity : AppCompatActivity() {
                 addAction("dev.saned.assistant.UI_REFRESH_ORDERS")
                 addAction("dev.saned.assistant.UI_SETTINGS_UPDATED")
                 addAction("dev.saned.assistant.UI_REFRESH_LOGS")
-                addAction("dev.saned.assistant.ACTION_DIAG_LOG")
                 addAction("dev.jing.sanedhook.b")
                 addAction("dev.saned.assistant.UI_PONG_RECEIVED")
                 addAction("dev.saned.assistant.ACTION_PONG")
