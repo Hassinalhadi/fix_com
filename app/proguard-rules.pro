@@ -40,7 +40,7 @@
 
 -keepclassmembers class * {
 
-    @android.webkit.JavascriptInterface &lt;methods&gt;;
+    @android.webkit.JavascriptInterface *** *(...);
 
 }
 
@@ -48,49 +48,25 @@
 
 -keep public class dev.saned.assistant.HookEntry {
 
-    public &lt;init&gt;(...);
-
-    public void onModuleLoaded(...);
-
-    public void onPackageLoaded(...);
-
-    public void onPackageReady(...);
-
-    public void onSystemServerLoaded(...);
+    public *;
 
 }
 
 -keep public class dev.saned.assistant.ui.MainActivity {
 
-    public &lt;init&gt;();
+    public *;
 
 }
 
 -keep public class dev.saned.assistant.SanedReceiver {
 
-    public &lt;init&gt;();
-
-    public void onReceive(android.content.Context, android.content.Intent);
+    public *;
 
 }
 
 -keep public class io.github.libxposed.service.XposedProvider {
 
-    public &lt;init&gt;();
-
-    public boolean onCreate();
-
-    public android.os.Bundle call(java.lang.String, java.lang.String, android.os.Bundle);
-
-    public android.database.Cursor query(...);
-
-    public java.lang.String getType(android.net.Uri);
-
-    public android.net.Uri insert(android.net.Uri, android.content.ContentValues);
-
-    public int delete(android.net.Uri, java.lang.String, java.lang.String[]);
-
-    public int update(android.net.Uri, android.content.ContentValues, java.lang.String, java.lang.String[]);
+    public *;
 
 }
 
@@ -108,7 +84,7 @@
 
 -keep class dev.saned.assistant.SecurityBridge {
 
-    public static native &lt;methods&gt;;
+    public static native *** *(...);
 
 }
 
@@ -159,3 +135,4 @@
     public static void checkFieldIsNotNull(...);
 
 }
+
