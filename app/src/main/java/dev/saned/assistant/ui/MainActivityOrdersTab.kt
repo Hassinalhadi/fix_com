@@ -525,8 +525,11 @@ internal fun MainActivity.refreshOrdersLogUI(forceRebuild: Boolean = false) {
         tvOrdersSubStatus.setTextColor(if (isRun) Color.parseColor("#059669") else Color.parseColor("#D97706"))
     }
 
-    val jsonStr = SettingsStore.getOrdersLog(this)
-    val array = try { JSONArray(jsonStr) } catch (_: Throwable) { JSONArray() }
+    if (!forceRebuild && currentTab != 0) return
+    val isArSnapshot = isAr
+    uiBgExecutor.execute {
+        val jsonStr = SettingsStore.getOrdersLog(this)
+        val array = try { JSONArray(jsonStr) } catch (_: Throwable) { JSONArray() }
 
     val deduplicatedOrders = mutableListOf<OrderModel>()
     for (i in 0 until array.length()) {
@@ -550,28 +553,30 @@ internal fun MainActivity.refreshOrdersLogUI(forceRebuild: Boolean = false) {
     // Lock permanent order ranks and sort so positions NEVER jump even when Saned is active!
     lockAndSortOrdersInPlace(deduplicatedOrders)
 
-    val currentSig = buildString {
-        append(isAr).append('|').append(deduplicatedOrders.size).append('|')
-        for (o in deduplicatedOrders) {
-            append(o.id).append(':').append(o.reference).append(':').append(o.status)
-                .append(':').append(o.price).append(':').append(o.foodPrice).append(':')
-                .append(o.cashAmount).append(':').append(o.customerPhone).append(':')
-                .append(o.address).append(':').append(o.pickupLat).append(':').append(o.destLat).append(';')
+        val currentSig = buildString {
+            append(isArSnapshot).append('|').append(deduplicatedOrders.size).append('|')
+            for (o in deduplicatedOrders) {
+                append(o.id).append(':').append(o.reference).append(':').append(o.status)
+                    .append(':').append(o.price).append(':').append(o.foodPrice).append(':')
+                    .append(o.cashAmount).append(':').append(o.customerPhone).append(':')
+                    .append(o.address).append(':').append(o.pickupLat).append(':').append(o.destLat).append(';')
+            }
         }
-    }
-    if (!forceRebuild && currentSig == lastRenderedOrdersSignature) {
-        return
-    }
-    lastRenderedOrdersSignature = currentSig
+        if (!forceRebuild && currentSig == lastRenderedOrdersSignature) {
+            return@execute
+        }
+        runOnUiThread {
+            if (isFinishing || isDestroyed) return@runOnUiThread
+            lastRenderedOrdersSignature = currentSig
 
-    activeOrdersContainer.removeAllViews()
-    missedOrdersContainer.removeAllViews()
+            activeOrdersContainer.removeAllViews()
+            missedOrdersContainer.removeAllViews()
 
-    if (deduplicatedOrders.isEmpty()) {
-        tvOrdersEmptyState.visibility = View.VISIBLE
-        missedSectionHeader.visibility = View.GONE
-        return
-    }
+            if (deduplicatedOrders.isEmpty()) {
+                tvOrdersEmptyState.visibility = View.VISIBLE
+                missedSectionHeader.visibility = View.GONE
+                return@runOnUiThread
+            }
 
     tvOrdersEmptyState.visibility = View.GONE
 
@@ -606,8 +611,10 @@ internal fun MainActivity.refreshOrdersLogUI(forceRebuild: Boolean = false) {
             activeOrdersContainer.addView(buildActiveOrderCard(order))
         }
     }
-    missedSectionHeader.visibility = View.GONE
-    missedOrdersContainer.visibility = View.GONE
+            missedSectionHeader.visibility = View.GONE
+            missedOrdersContainer.visibility = View.GONE
+        }
+    }
 }
 
 internal fun MainActivity.openGoogleMapsNavigation(
