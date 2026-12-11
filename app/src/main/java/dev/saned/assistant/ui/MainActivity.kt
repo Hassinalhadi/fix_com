@@ -111,6 +111,8 @@ class MainActivity : AppCompatActivity() {
     internal var lastRenderedOrdersSignature: String = ""
     internal var lastRenderedLogsSignature: String = ""
     internal var lastReceivedBatchHash: Int = 0
+    @Volatile internal var lastPushedLicenseElapsedMs: Long = 0L
+    @Volatile internal var lastPushedLicenseSig: String = ""
 
     // OkHttp & Diagnostics UI
     internal lateinit var tvOkHttpHookStatus: TextView
@@ -1152,9 +1154,10 @@ class MainActivity : AppCompatActivity() {
                     refreshOrdersLogUI()
                 }
                 "dev.saned.assistant.UI_SETTINGS_UPDATED" -> {
-                    enforceLicenseGateUI()
-                    reloadSettingsIntoUI()
-                    refreshOrdersLogUI()
+                    if (android.os.SystemClock.elapsedRealtime() - lastPushedLicenseElapsedMs > 1500L) {
+                        reloadSettingsIntoUI()
+                        refreshOrdersLogUI()
+                    }
                 }
                 "dev.saned.assistant.UI_REFRESH_LOGS", "dev.saned.assistant.ACTION_DIAG_LOG" -> {
                     refreshDiagLogsUI()
