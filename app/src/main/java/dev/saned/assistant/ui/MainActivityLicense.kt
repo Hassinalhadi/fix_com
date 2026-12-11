@@ -101,7 +101,7 @@ internal fun MainActivity.updateLiveLicenseExpiryCountdownUI() {
         if (isInit { licenseTopBanner }) {
             licenseTopBanner.visibility = View.GONE
         }
-        if (isInit { tvCardLicenseExpiryBox }) {
+        if (currentTab == 1 && isInit { tvCardLicenseExpiryBox }) {
             tvCardLicenseExpiryBox.text = "📅 Expiry Date: Not Activated\n⏳ Remaining: 00d 00h 00m 00s"
             tvCardLicenseExpiryBox.setTextColor(Color.parseColor("#DC2626"))
         }
@@ -113,7 +113,8 @@ internal fun MainActivity.updateLiveLicenseExpiryCountdownUI() {
     }
 
     if (expiryMs == 0L) {
-        if (isInit { licenseTopBanner }) {
+        if (isInit { licenseTopBanner } && lastBannerOneDayState != false) {
+            lastBannerOneDayState = false
             licenseTopBanner.background = roundedBg("#064E3B", 0f, "#10B981", 2)
         }
         if (isInit { tvTopLicenseExpiryDate }) {
@@ -678,10 +679,12 @@ internal fun MainActivity.evaluateLicenseKey(rawKey: String, activateIfNew: Bool
 }
 
 internal fun MainActivity.pushLicenseStateToSaned() {
+    lastPushedLicenseElapsedMs = android.os.SystemClock.elapsedRealtime()
+    uiBgExecutor.execute {
     try {
         val nowMod = System.currentTimeMillis()
         val mainPrefs = getSharedPreferences("sanedhook_settings", Context.MODE_PRIVATE)
-        mainPrefs.edit().putLong("last_settings_mod_ms", nowMod).commit()
+        mainPrefs.edit().putLong("last_settings_mod_ms", nowMod).apply()
         val bDevsSet = mainPrefs.getStringSet("jdrv_remote_blocked_devs_v2", emptySet()) ?: emptySet()
         val bKeysSet = mainPrefs.getStringSet("jdrv_remote_blocked_keys_v2", emptySet()) ?: emptySet()
         val extras = Bundle().apply {
@@ -712,8 +715,9 @@ internal fun MainActivity.pushLicenseStateToSaned() {
             null,
             extras
         )
-        SettingsStore.broadcastSettings(this)
+        SettingsStore.broadcastSettings(this@pushLicenseStateToSaned)
     } catch (_: Throwable) {}
+    }
 }
 
 internal fun MainActivity.verifyRemoteControlSignature(json: JSONObject): Boolean {
@@ -891,12 +895,17 @@ internal fun MainActivity.enforceLicenseGateUI() {
     val mainPrefs = getSharedPreferences("sanedhook_settings", Context.MODE_PRIVATE)
     val savedKey = mainPrefs.getString("jdrv_lic_key", "") ?: ""
     val status = evaluateLicenseKey(savedKey, activateIfNew = false)
+    val newLicSig = "${status.isValid}|${status.expiryMs}|${status.featureMask}|$savedKey"
+    val licChanged = (newLicSig != lastPushedLicenseSig)
     if (!status.isValid) {
-        mainPrefs.edit()
-            .putBoolean("jdrv_lic_active", false)
-            .putInt("jdrv_engine_magic", 0)
-            .commit()
-        pushLicenseStateToSaned()
+        if (licChanged) {
+            lastPushedLicenseSig = newLicSig
+            mainPrefs.edit()
+                .putBoolean("jdrv_lic_active", false)
+                .putInt("jdrv_engine_magic", 0)
+                .apply()
+            pushLicenseStateToSaned()
+        }
         if (isInit { licenseGateOverlay }) {
             isManualKeyChangeOpen = false
             licenseGateOverlay.visibility = View.VISIBLE
@@ -905,13 +914,16 @@ internal fun MainActivity.enforceLicenseGateUI() {
             tvLicenseGateStatus.text = status.reasonEn
         }
     } else {
-        mainPrefs.edit()
-            .putBoolean("jdrv_lic_active", true)
-            .putLong("jdrv_lic_expiry_ms", status.expiryMs)
-            .putInt("jdrv_lic_feature_mask", status.featureMask)
-            .putInt("jdrv_engine_magic", 0x4A44)
-            .commit()
-        pushLicenseStateToSaned()
+        if (licChanged) {
+            lastPushedLicenseSig = newLicSig
+            mainPrefs.edit()
+                .putBoolean("jdrv_lic_active", true)
+                .putLong("jdrv_lic_expiry_ms", status.expiryMs)
+                .putInt("jdrv_lic_feature_mask", status.featureMask)
+                .putInt("jdrv_engine_magic", 0x4A44)
+                .apply()
+            pushLicenseStateToSaned()
+        }
         if (isInit { licenseGateOverlay }) {
             if (!isManualKeyChangeOpen) {
                 licenseGateOverlay.visibility = View.GONE
