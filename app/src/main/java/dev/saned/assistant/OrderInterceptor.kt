@@ -1322,9 +1322,38 @@ object OrderInterceptor {
         } catch (_: Throwable) {}
     }
 
+    internal fun applyMaxRefreshRateIfLite(activity: Activity) {
+        if (!isSanedLiteMode) return
+        try {
+            val win = activity.window ?: return
+            win.addFlags(android.view.WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
+            val disp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                activity.display
+            } else {
+                @Suppress("DEPRECATION")
+                activity.windowManager?.defaultDisplay
+            }
+            if (disp != null) {
+                val curMode = disp.mode
+                val bestMode = disp.supportedModes
+                    .filter { it.physicalWidth == curMode.physicalWidth && it.physicalHeight == curMode.physicalHeight }
+                    .maxByOrNull { it.refreshRate }
+                    ?: disp.supportedModes.maxByOrNull { it.refreshRate }
+                if (bestMode != null) {
+                    val lp = win.attributes
+                    if (lp.preferredDisplayModeId != bestMode.modeId || lp.preferredRefreshRate != bestMode.refreshRate) {
+                        lp.preferredDisplayModeId = bestMode.modeId
+                        lp.preferredRefreshRate = bestMode.refreshRate
+                        win.attributes = lp
+                    }
+                }
+            }
+        } catch (_: Throwable) {}
+    }
+
     internal fun hookSanedLiteMode(module: XposedModule, classLoader: ClassLoader) {
         applyGlobalAnimatorScaleIfLite()
-        // 1. Force 0ms duration on ValueAnimator, ObjectAnimator, ViewPropertyAnimator, Animation
+        // 1. Force 0ms duration on ValueAnimator, ObjectAnimator, ViewPropertyAnimator, Animation, and Transitions
         val durHook = object : XposedInterface.Hooker {
             override fun intercept(chain: XposedInterface.Chain): Any? {
                 if (isSanedLiteMode) {
@@ -1337,18 +1366,23 @@ object OrderInterceptor {
                 return chain.proceed()
             }
         }
-        for (cls in listOf(
+        val animClasses = mutableListOf<Class<*>>(
             android.animation.ValueAnimator::class.java,
             android.animation.ObjectAnimator::class.java,
             android.view.ViewPropertyAnimator::class.java,
-            android.view.animation.Animation::class.java
-        )) {
+            android.view.animation.Animation::class.java,
+            android.transition.Transition::class.java
+        )
+        try {
+            animClasses.add(Class.forName("androidx.transition.Transition", false, classLoader))
+        } catch (_: Throwable) {}
+        for (cls in animClasses) {
             try {
                 val m = cls.getDeclaredMethod("setDuration", Long::class.javaPrimitiveType)
                 module.hook(m).intercept(durHook)
             } catch (_: Throwable) {}
         }
-        // 2. Disable Activity transition animations
+        // 2. Disable Activity transition animations (legacy + Android 14+ overrideActivityTransition)
         try {
             val mTrans = android.app.Activity::class.java.getDeclaredMethod(
                 "overridePendingTransition",
@@ -1364,7 +1398,51 @@ object OrderInterceptor {
                 }
             })
         } catch (_: Throwable) {}
-        // 3. Disable RecyclerView item animations
+        if (Build.VERSION.SDK_INT >= 34) {
+            try {
+                for (m in android.app.Activity::class.java.declaredMethods) {
+                    if (m.name == "overrideActivityTransition" && m.parameterTypes.size >= 3) {
+                        module.hook(m).intercept(object : XposedInterface.Hooker {
+                            override fun intercept(chain: XposedInterface.Chain): Any? {
+                                if (isSanedLiteMode) {
+                                    val args = chain.args.toTypedArray()
+                                    if (args.size >= 3) {
+                                        args[1] = 0
+                                        args[2] = 0
+                                        return chain.proceed(args)
+                                    }
+                                }
+                                return chain.proceed()
+                            }
+                        })
+                    }
+                }
+            } catch (_: Throwable) {}
+        }
+        // 3. Disable Window animations (Dialogs, BottomSheets, Popups) & ViewGroup LayoutTransitions
+        try {
+            val mWinAnim = android.view.Window::class.java.getDeclaredMethod("setWindowAnimations", Int::class.javaPrimitiveType)
+            module.hook(mWinAnim).intercept(object : XposedInterface.Hooker {
+                override fun intercept(chain: XposedInterface.Chain): Any? {
+                    if (isSanedLiteMode) {
+                        return chain.proceed(arrayOf(0))
+                    }
+                    return chain.proceed()
+                }
+            })
+        } catch (_: Throwable) {}
+        try {
+            val mLayoutTrans = android.view.ViewGroup::class.java.getDeclaredMethod("setLayoutTransition", android.animation.LayoutTransition::class.java)
+            module.hook(mLayoutTrans).intercept(object : XposedInterface.Hooker {
+                override fun intercept(chain: XposedInterface.Chain): Any? {
+                    if (isSanedLiteMode) {
+                        return chain.proceed(arrayOf<Any?>(null))
+                    }
+                    return chain.proceed()
+                }
+            })
+        } catch (_: Throwable) {}
+        // 4. Disable RecyclerView item animations + boost view cache & prefetch for silky 120Hz scrolling
         try {
             val rvCls = Class.forName("androidx.recyclerview.widget.RecyclerView", false, classLoader)
             for (m in rvCls.declaredMethods) {
@@ -1377,10 +1455,34 @@ object OrderInterceptor {
                             return chain.proceed()
                         }
                     })
+                } else if (m.name == "setLayoutManager" && m.parameterTypes.size == 1) {
+                    module.hook(m).intercept(object : XposedInterface.Hooker {
+                        override fun intercept(chain: XposedInterface.Chain): Any? {
+                            val res = chain.proceed()
+                            if (isSanedLiteMode) {
+                                try {
+                                    val rv = chain.thisObject
+                                    if (rv != null) {
+                                        rvCls.getMethod("setItemViewCacheSize", Int::class.javaPrimitiveType).invoke(rv, 20)
+                                    }
+                                    val lm = chain.args.firstOrNull()
+                                    if (lm != null) {
+                                        try {
+                                            lm.javaClass.getMethod("setItemPrefetchEnabled", Boolean::class.javaPrimitiveType).invoke(lm, true)
+                                        } catch (_: Throwable) {}
+                                        try {
+                                            lm.javaClass.getMethod("setInitialPrefetchItemCount", Int::class.javaPrimitiveType).invoke(lm, 6)
+                                        } catch (_: Throwable) {}
+                                    }
+                                } catch (_: Throwable) {}
+                            }
+                            return res
+                        }
+                    })
                 }
             }
         } catch (_: Throwable) {}
-        // 4. Speed up / skip heavy Lottie animations
+        // 5. Speed up / skip heavy Lottie animations
         try {
             val lottieCls = Class.forName("com.airbnb.lottie.LottieAnimationView", false, classLoader)
             for (m in lottieCls.declaredMethods) {
@@ -1400,7 +1502,7 @@ object OrderInterceptor {
                 }
             }
         } catch (_: Throwable) {}
-        DiagnosticLogger.logStep("OrderInterceptor", "Hooked Saned Ultra-Lite Mode")
+        DiagnosticLogger.logStep("OrderInterceptor", "Hooked Saned Ultra-Lite Mode (120Hz + Zero-Anim + Prefetch)")
     }
 
     internal val isAddingCustomerMarker = ThreadLocal<Boolean>()
@@ -1586,6 +1688,7 @@ object OrderInterceptor {
           override fun onActivityCreated(activity: Activity, savedInstanceState: android.os.Bundle?) {
               if (activity.packageName == "net.jahez.fleets") {
                   currentActivity = activity
+                  applyMaxRefreshRateIfLite(activity)
               }
           }
           override fun onActivityStarted(activity: Activity) {
@@ -1600,6 +1703,7 @@ object OrderInterceptor {
                     try { scheduleCustomerMapPinCheck(activity) } catch (_: Throwable) {}
               if (activity.packageName == "net.jahez.fleets") {
                   currentActivity = activity
+                  applyMaxRefreshRateIfLite(activity)
                   attachFloatingOverlayToActivity(activity)
                   reattachHoldPillToActivity(activity)
               }
