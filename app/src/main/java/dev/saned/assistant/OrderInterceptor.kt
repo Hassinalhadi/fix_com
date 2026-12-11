@@ -3582,9 +3582,10 @@ object OrderInterceptor {
                                 scanAllRoots()
                             }
                         } else {
+                            nextDelayMs = 1500L
                             val roots = getAllRootViews()
-                            if (roots.size > 1) {
-                                nextDelayMs = 350L
+                            if (roots.size > 2) {
+                                nextDelayMs = 600L
                                 scanAllRoots(roots)
                             }
                         }
