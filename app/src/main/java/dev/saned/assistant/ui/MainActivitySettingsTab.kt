@@ -556,7 +556,7 @@ internal fun MainActivity.createAndroidIdCard(): CardView {
     }
 
     val title = TextView(this).apply {
-        text = tr("📱 تغيير معرف الجهاز (Change Android ID)", "📱 Change Android ID")
+        text = tr("📱 تغيير IMEI (Change IMEI)", "📱 Change IMEI")
         textSize = 16.5f
         typeface = Typeface.DEFAULT_BOLD
         setTextColor(Color.parseColor("#0F172A"))
@@ -576,7 +576,7 @@ internal fun MainActivity.createAndroidIdCard(): CardView {
     layout.addView(note)
 
     chkAndroidId = CheckBox(this).apply {
-        text = tr("تفعيل تغيير معرف الجهاز (Change Android ID)", "Enable Custom Android ID")
+        text = tr("تفعيل تغيير IMEI (Change IMEI)", "Enable Custom IMEI")
         textSize = 14.5f
         typeface = Typeface.DEFAULT_BOLD
         setTextColor(Color.parseColor("#0F172A"))
@@ -591,7 +591,7 @@ internal fun MainActivity.createAndroidIdCard(): CardView {
     layout.addView(chkAndroidId)
 
     edtAndroidId = EditText(this).apply {
-        hint = tr("أدخل أي معرف لتفعيله تلقائياً (اتركه فارغاً للإيقاف)", "Enter any ID to auto-enable (leave empty to disable)")
+        hint = tr("أدخل IMEI الجديد", "Enter new IMEI")
         setText(SettingsStore.getSpoofedAndroidId(_act))
         textSize = 15.5f
         typeface = Typeface.MONOSPACE
