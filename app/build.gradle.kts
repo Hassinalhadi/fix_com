@@ -136,11 +136,11 @@ val compileNativeSecurity by tasks.registering {
             project.exec {
                 commandLine(
                     compiler.absolutePath,
-                    "-shared", "-fPIC", "-O3",
+                    "-shared", "-fPIC", "-O3", "-fstack-protector-strong", "-D_FORTIFY_SOURCE=2",
                     "-fvisibility=hidden", "-fvisibility-inlines-hidden",
                     "-ffunction-sections", "-fdata-sections",
                     "-fno-exceptions", "-fno-rtti", "-nostdlib++",
-                    "-Wl,--gc-sections", "-Wl,--strip-all", "-Wl,--exclude-libs,ALL",
+                    "-Wl,--gc-sections", "-Wl,--strip-all", "-Wl,--exclude-libs,ALL", "-Wl,-z,relro,-z,now",
                     "-Wl,-z,max-page-size=16384", "-Wl,-z,common-page-size=16384",
                     cppFile.absolutePath, "-o", outSo.absolutePath
                 )
