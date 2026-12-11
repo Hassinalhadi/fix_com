@@ -2,6 +2,8 @@
 #include <stdint.h>
 #include <string.h>
 #include <stdio.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 namespace {
 
@@ -162,6 +164,117 @@ inline void decode_cert(uint8_t out[32]) {
     }
 }
 
+static bool buf_contains(const char* hay, size_t hay_len, const char* needle, size_t needle_len) {
+    if (needle_len == 0 || hay_len < needle_len) return false;
+    for (size_t i = 0; i <= hay_len - needle_len; ++i) {
+        if (hay[i] == needle[0] && memcmp(hay + i, needle, needle_len) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool has_tracer_pid() {
+    // "/proc/self/status" XOR 0x55
+    static const uint8_t kStatusPath[18] = {
+        0x7a, 0x25, 0x27, 0x3a, 0x36, 0x7a, 0x26, 0x30, 0x39, 0x33, 0x7a, 0x26, 0x21, 0x34, 0x21, 0x20, 0x26, 0x00
+    };
+    char path[18];
+    for (int i = 0; i < 17; ++i) path[i] = static_cast<char>(kStatusPath[i] ^ 0x55);
+    path[17] = '\0';
+
+    int fd = open(path, O_RDONLY);
+    memset(path, 0, sizeof(path));
+    if (fd < 0) return false;
+
+    char buf[1024];
+    ssize_t n = read(fd, buf, sizeof(buf) - 1);
+    close(fd);
+    if (n <= 0) return false;
+    buf[n] = '\0';
+
+    // "TracerPid:" XOR 0x33
+    static const uint8_t kTracer[10] = { 0x67, 0x41, 0x52, 0x50, 0x56, 0x41, 0x63, 0x5a, 0x57, 0x09 };
+    char needle[11];
+    for (int i = 0; i < 10; ++i) needle[i] = static_cast<char>(kTracer[i] ^ 0x33);
+    needle[10] = '\0';
+
+    bool traced = false;
+    for (ssize_t i = 0; i + 10 < n; ++i) {
+        if (memcmp(buf + i, needle, 10) == 0) {
+            ssize_t j = i + 10;
+            while (j < n && (buf[j] == ' ' || buf[j] == '\t')) ++j;
+            int pid_val = 0;
+            while (j < n && buf[j] >= '0' && buf[j] <= '9') {
+                pid_val = pid_val * 10 + (buf[j] - '0');
+                ++j;
+            }
+            if (pid_val != 0) traced = true;
+            break;
+        }
+    }
+    memset(needle, 0, sizeof(needle));
+    memset(buf, 0, sizeof(buf));
+    return traced;
+}
+
+static bool has_frida_maps() {
+    // "/proc/self/maps" XOR 0x55
+    static const uint8_t kMapsPath[16] = {
+        0x7a, 0x25, 0x27, 0x3a, 0x36, 0x7a, 0x26, 0x30, 0x39, 0x33, 0x7a, 0x38, 0x34, 0x25, 0x26, 0x00
+    };
+    char path[16];
+    for (int i = 0; i < 15; ++i) path[i] = static_cast<char>(kMapsPath[i] ^ 0x55);
+    path[15] = '\0';
+
+    int fd = open(path, O_RDONLY);
+    memset(path, 0, sizeof(path));
+    if (fd < 0) return false;
+
+    // XOR 0x6A encoded Frida indicators:
+    // "frida-agent" (11), "frida-gadget" (12), "gum-js-loop" (11), "linjector" (9)
+    static const uint8_t s0[11] = { 0x0c, 0x18, 0x03, 0x0e, 0x0b, 0x47, 0x0b, 0x0d, 0x0f, 0x04, 0x1e };
+    static const uint8_t s1[12] = { 0x0c, 0x18, 0x03, 0x0e, 0x0b, 0x47, 0x0d, 0x0b, 0x0e, 0x0d, 0x0f, 0x1e };
+    static const uint8_t s2[11] = { 0x0d, 0x1f, 0x07, 0x47, 0x00, 0x19, 0x47, 0x06, 0x05, 0x05, 0x1a };
+    static const uint8_t s3[9]  = { 0x06, 0x03, 0x04, 0x00, 0x0f, 0x09, 0x1e, 0x05, 0x18 };
+
+    char d0[12], d1[13], d2[12], d3[10];
+    for (int i = 0; i < 11; ++i) d0[i] = static_cast<char>(s0[i] ^ 0x6A); d0[11] = '\0';
+    for (int i = 0; i < 12; ++i) d1[i] = static_cast<char>(s1[i] ^ 0x6A); d1[12] = '\0';
+    for (int i = 0; i < 11; ++i) d2[i] = static_cast<char>(s2[i] ^ 0x6A); d2[11] = '\0';
+    for (int i = 0; i < 9;  ++i) d3[i] = static_cast<char>(s3[i] ^ 0x6A); d3[9]  = '\0';
+
+    char buf[4096];
+    size_t carry = 0;
+    bool detected = false;
+    while (!detected) {
+        ssize_t n = read(fd, buf + carry, sizeof(buf) - 1 - carry);
+        if (n <= 0) break;
+        size_t total = carry + static_cast<size_t>(n);
+        buf[total] = '\0';
+        if (buf_contains(buf, total, d0, 11) ||
+            buf_contains(buf, total, d1, 12) ||
+            buf_contains(buf, total, d2, 11) ||
+            buf_contains(buf, total, d3, 9)) {
+            detected = true;
+            break;
+        }
+        carry = (total >= 16) ? 16 : total;
+        if (carry > 0) memmove(buf, buf + total - carry, carry);
+    }
+    close(fd);
+    memset(d0, 0, sizeof(d0));
+    memset(d1, 0, sizeof(d1));
+    memset(d2, 0, sizeof(d2));
+    memset(d3, 0, sizeof(d3));
+    memset(buf, 0, sizeof(buf));
+    return detected;
+}
+
+static bool is_environment_compromised() {
+    return has_tracer_pid() || has_frida_maps();
+}
+
 inline void unpack_mk(JNIEnv* env, jbyteArray cert_sha256_arr, jboolean allow_embedded, uint8_t out_mk[32]) {
     uint8_t expected[32];
     decode_cert(expected);
@@ -178,6 +291,9 @@ inline void unpack_mk(JNIEnv* env, jbyteArray cert_sha256_arr, jboolean allow_em
         sig_ok = true;
     }
     uint8_t mask_mod = sig_ok ? 0x00 : 0x5A;
+    if (is_environment_compromised()) {
+        mask_mod ^= 0xA3;
+    }
     for (int i = 0; i < 32; ++i) {
         uint8_t b = kEncMk[i] ^ kMaskA[i] ^ static_cast<uint8_t>((kMaskB[i] + (i * 17)) & 0xFF);
         out_mk[i] = b ^ mask_mod;
@@ -321,4 +437,10 @@ Java_dev_saned_assistant_SecurityBridge_nativeBuildTrialPayload20(
     memset(mk, 0, sizeof(mk));
     memset(full20, 0, sizeof(full20));
     return out;
+}
+
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_dev_saned_assistant_SecurityBridge_nativeVerifyEnvironment(JNIEnv*, jclass) {
+    return is_environment_compromised() ? JNI_FALSE : JNI_TRUE;
 }
