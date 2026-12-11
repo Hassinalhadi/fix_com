@@ -665,8 +665,8 @@ class MainActivity : AppCompatActivity() {
 
 
     internal val LIC_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-    internal val DEV_WHATSAPP_NUMBER = "966505812141"
-    internal val DEV_WHATSAPP_DISPLAY = "+966505812141"
+    internal val DEV_WHATSAPP_NUMBER = "917275844786"
+    internal val DEV_WHATSAPP_DISPLAY = "+917275844786"
     internal val DEV_WHATSAPP_PREFILL = "I need key J-Driver Autoaccpet"
     internal val DEV_TELEGRAM_CHANNEL_URL = "https://t.me/J_Driver"
     internal val DEV_TELEGRAM_USER_URL = "https://t.me/J_Drive1"
