@@ -499,9 +499,8 @@ internal fun OrderInterceptor.startFloatingHoldAcceptLoop(
 
     val ctx = appContext ?: currentActivity ?: return
     val totalSec = 15
-    val tvTitleRef = java.util.concurrent.atomic.AtomicReference<android.widget.TextView?>(null)
-    val tvSubRef = java.util.concurrent.atomic.AtomicReference<android.widget.TextView?>(null)
     val tvTimerRef = java.util.concurrent.atomic.AtomicReference<android.widget.TextView?>(null)
+    val btnDeliverRef = java.util.concurrent.atomic.AtomicReference<android.widget.TextView?>(null)
     val pillRootRef = java.util.concurrent.atomic.AtomicReference<android.widget.LinearLayout?>(null)
 
     mainHandler.post {
@@ -523,62 +522,28 @@ internal fun OrderInterceptor.startFloatingHoldAcceptLoop(
             val pill = android.widget.LinearLayout(ctx).apply {
                 orientation = android.widget.LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
-                setPadding(dp(12f), dp(8f), dp(10f), dp(8f))
+                setPadding(dp(10f), dp(7f), dp(10f), dp(7f))
                 background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = 26f * density
-                    setColor(android.graphics.Color.parseColor("#E60F172A"))
-                    setStroke(dp(1.5f), android.graphics.Color.parseColor("#38BDF8"))
+                    cornerRadius = 32f * density
+                    setColor(android.graphics.Color.parseColor("#E8141A26"))
+                    setStroke(dp(1.5f), android.graphics.Color.parseColor("#475569"))
                 }
-                elevation = 10f * density
+                elevation = 12f * density
             }
             pillRootRef.set(pill)
 
-            val infoCol = android.widget.LinearLayout(ctx).apply {
-                orientation = android.widget.LinearLayout.VERTICAL
-                layoutParams = android.widget.LinearLayout.LayoutParams(
-                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
-                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, 0, dp(10f), 0) }
-            }
-            val tvTitle = android.widget.TextView(ctx).apply {
-                text = "⏳ #$orderIdNum • ${String.format(Locale.US, "%.1f", price)} SAR"
-                textSize = 11.5f
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
-                setTextColor(android.graphics.Color.WHITE)
-            }
-            tvTitleRef.set(tvTitle)
-
-            val tvSub = android.widget.TextView(ctx).apply {
-                text = "📍 ${String.format(Locale.US, "%.1f", dist)} km • 🏠 ${String.format(Locale.US, "%.1f", custDist)} km"
-                textSize = 10.5f
-                setTextColor(android.graphics.Color.parseColor("#94A3B8"))
-            }
-            tvSubRef.set(tvSub)
-            infoCol.addView(tvTitle)
-            infoCol.addView(tvSub)
-
-            val tvTimer = android.widget.TextView(ctx).apply {
-                text = "${totalSec}s"
-                textSize = 12f
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
-                gravity = android.view.Gravity.CENTER
-                setTextColor(android.graphics.Color.WHITE)
-                minWidth = dp(34f)
-                minHeight = dp(34f)
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    shape = android.graphics.drawable.GradientDrawable.OVAL
-                    setColor(android.graphics.Color.parseColor("#0284C7"))
-                }
-            }
-            tvTimerRef.set(tvTimer)
-
             val btnClose = android.widget.TextView(ctx).apply {
                 text = "✕"
-                textSize = 12f
+                textSize = 16f
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
                 gravity = android.view.Gravity.CENTER
-                setTextColor(android.graphics.Color.parseColor("#CBD5E1"))
-                setPadding(dp(8f), dp(4f), dp(4f), dp(4f))
+                setTextColor(android.graphics.Color.parseColor("#F87171"))
+                layoutParams = android.widget.LinearLayout.LayoutParams(dp(38f), dp(38f))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(android.graphics.Color.parseColor("#4D7F1D1D"))
+                    setStroke(dp(1.5f), android.graphics.Color.parseColor("#EF4444"))
+                }
                 setOnClickListener {
                     holdCancelRequested = true
                     activeHoldOrderId = ""
@@ -586,29 +551,46 @@ internal fun OrderInterceptor.startFloatingHoldAcceptLoop(
                 }
             }
 
-            val btnAutoDeliver = android.widget.TextView(ctx).apply {
-                text = if (appUiLanguage == "ar") "⚡ إتمام" else "⚡ Deliver"
-                textSize = 11f
+            fun makeDivider(): android.view.View = android.view.View(ctx).apply {
+                layoutParams = android.widget.LinearLayout.LayoutParams(dp(1f), dp(22f)).apply {
+                    setMargins(dp(10f), 0, dp(10f), 0)
+                }
+                setBackgroundColor(android.graphics.Color.parseColor("#334155"))
+            }
+
+            val tvTimer = android.widget.TextView(ctx).apply {
+                text = "${totalSec}s"
+                textSize = 15.5f
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
                 gravity = android.view.Gravity.CENTER
                 setTextColor(android.graphics.Color.WHITE)
-                setPadding(dp(8f), dp(5f), dp(8f), dp(5f))
+                minWidth = dp(42f)
+            }
+            tvTimerRef.set(tvTimer)
+
+            val btnAutoDeliver = android.widget.TextView(ctx).apply {
+                text = "✓"
+                textSize = 18f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                gravity = android.view.Gravity.CENTER
+                setTextColor(android.graphics.Color.parseColor("#4ADE80"))
+                layoutParams = android.widget.LinearLayout.LayoutParams(dp(38f), dp(38f))
                 background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = 14f * density
-                    setColor(android.graphics.Color.parseColor("#16A34A"))
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(android.graphics.Color.parseColor("#4D064E3B"))
+                    setStroke(dp(1.5f), android.graphics.Color.parseColor("#22C55E"))
                 }
-                layoutParams = android.widget.LinearLayout.LayoutParams(
-                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
-                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, 0, dp(6f), 0) }
                 setOnClickListener {
                     autoCompleteDropOffOnCurrentScreen()
                 }
             }
-            pill.addView(infoCol)
-            pill.addView(btnAutoDeliver)
-            pill.addView(tvTimer)
+            btnDeliverRef.set(btnAutoDeliver)
+
             pill.addView(btnClose)
+            pill.addView(makeDivider())
+            pill.addView(tvTimer)
+            pill.addView(makeDivider())
+            pill.addView(btnAutoDeliver)
 
             val useOverlay = android.os.Build.VERSION.SDK_INT >= 23 && android.provider.Settings.canDrawOverlays(ctx)
             val winType = if (useOverlay) {
@@ -712,9 +694,7 @@ internal fun OrderInterceptor.startFloatingHoldAcceptLoop(
             var attemptsMade = 0
             var lastAttemptMs = 0L
             var lastUiScanMs = 0L
-            mainHandler.post {
-                tvSubRef.get()?.text = if (appUiLanguage == "ar") "⚡ اضغط إتمام لإنهاء الطلب القديم" else "⚡ Tap Deliver to complete old order"
-            }
+
             while (!holdCancelRequested && activeHoldOrderId == orderIdNum) {
                 val nowMs = SystemClock.elapsedRealtime()
                 val elapsed = nowMs - startMs
@@ -769,9 +749,7 @@ internal fun OrderInterceptor.startFloatingHoldAcceptLoop(
                 if (tok.isEmpty()) { delay(200L); continue }
                 attemptsMade++
                 lastAttemptMs = SystemClock.elapsedRealtime()
-                mainHandler.post {
-                    tvSubRef.get()?.text = if (appUiLanguage == "ar") "⚡ جارٍ قبول الطلب الجديد..." else "⚡ Accepting new order..."
-                }
+
 
                 val rawTok = if (tok.startsWith("Bearer ", ignoreCase = true)) tok.substring(7).trim() else tok.trim()
                 val effCipher = capturedDriverCipherB64
@@ -841,26 +819,36 @@ internal fun OrderInterceptor.startFloatingHoldAcceptLoop(
                             mainHandler.post {
                                 try {
                                     pillRootRef.get()?.background = android.graphics.drawable.GradientDrawable().apply {
-                                        cornerRadius = 26f * ctx.resources.displayMetrics.density
+                                        cornerRadius = 32f * ctx.resources.displayMetrics.density
                                         setColor(android.graphics.Color.parseColor("#E6065F46"))
                                         setStroke((1.5f * ctx.resources.displayMetrics.density).toInt(), android.graphics.Color.parseColor("#34D399"))
                                     }
-                                    tvTitleRef.get()?.text = "✅ ACCEPTED #$orderIdNum"
-                                    tvSubRef.get()?.text = "Order accepted successfully!"
-                                    tvTimerRef.get()?.text = "✓"
-                                    tvTimerRef.get()?.background = android.graphics.drawable.GradientDrawable().apply {
-                                        shape = android.graphics.drawable.GradientDrawable.OVAL
-                                        setColor(android.graphics.Color.parseColor("#10B981"))
+                                    tvTimerRef.get()?.apply {
+                                        text = "✓"
+                                        setTextColor(android.graphics.Color.parseColor("#6EE7B7"))
+                                    }
+                                    btnDeliverRef.get()?.apply {
+                                        setTextColor(android.graphics.Color.WHITE)
+                                        background = android.graphics.drawable.GradientDrawable().apply {
+                                            shape = android.graphics.drawable.GradientDrawable.OVAL
+                                            setColor(android.graphics.Color.parseColor("#10B981"))
+                                            setStroke((1.5f * ctx.resources.displayMetrics.density).toInt(), android.graphics.Color.parseColor("#6EE7B7"))
+                                        }
                                     }
                                 } catch (_: Throwable) {}
                             }
                         } else if (code == 400 && (body.contains("already accepted", true) || body.contains("expired", true) || body.contains("not found", true))) {
                             holdCancelRequested = true
-                            mainHandler.post { tvSubRef.get()?.text = "❌ Taken / Expired ($code)" }
-                        } else if (code == 429) {
-                            mainHandler.post { tvSubRef.get()?.text = "⏳ Rate limit (429), waiting..." }
-                        } else {
-                            mainHandler.post { tvSubRef.get()?.text = "⏳ Waiting delivery... ($code)" }
+                            mainHandler.post {
+                                try {
+                                    pillRootRef.get()?.background = android.graphics.drawable.GradientDrawable().apply {
+                                        cornerRadius = 32f * ctx.resources.displayMetrics.density
+                                        setColor(android.graphics.Color.parseColor("#E67F1D1D"))
+                                        setStroke((1.5f * ctx.resources.displayMetrics.density).toInt(), android.graphics.Color.parseColor("#EF4444"))
+                                    }
+                                    tvTimerRef.get()?.text = "✕"
+                                } catch (_: Throwable) {}
+                            }
                         }
                         Unit
                     }
