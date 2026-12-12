@@ -1,0 +1,210 @@
+package dev.saned.assistant
+
+import android.content.Context
+import android.os.SystemClock
+import android.util.Base64
+import okhttp3.CertificatePinner
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.security.MessageDigest
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+
+object SignedLeaseManager {
+
+    // Set your deployed Cloudflare Worker URL here (e.g. "https://jdriver-lease-server.xxx.workers.dev")
+    // When empty, local ECDSA offline mode remains active until you deploy your server.
+    internal const val SERVER_BASE_URL = ""
+
+    // Optional Certificate Pinning for your own server domain (with backup pin)
+    internal const val PIN_HOST = ""
+    internal const val PIN_PRIMARY_SHA256 = "" // e.g. "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+    internal const val PIN_BACKUP_SHA256 = ""  // e.g. "sha256/BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB="
+
+    private const val OFFICIAL_CERT_HEX = "3884b766498a974598f523351f43cc4a7e0dadb405d3e88218a81693efb3420f"
+    private const val APP_VERSION_CODE = 311
+
+    @Volatile var leaseActive: Boolean = false
+    @Volatile var leaseServerTs: Long = 0L
+    @Volatile var leaseExpMs: Long = 0L
+    @Volatile var leaseFetchedRt: Long = 0L
+    @Volatile var lastLeaseError: String = ""
+
+    // Server-delivered runtime config (held in RAM only)
+    @Volatile var acceptDispatchPath: String = "/api/v2/dispatch/accept-dispatch"
+    @Volatile var holdRetryMs: Long = 250L
+    @Volatile var serverAutoAcceptEnabled: Boolean = true
+    @Volatile var serverAutoDeliverEnabled: Boolean = true
+
+    private val isRefreshing = AtomicBoolean(false)
+    @Volatile private var lastAttemptRt: Long = 0L
+
+    private val leaseClient: OkHttpClient by lazy {
+        val builder = OkHttpClient.Builder()
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
+            .writeTimeout(6, TimeUnit.SECONDS)
+        if (PIN_HOST.isNotEmpty() && PIN_PRIMARY_SHA256.isNotEmpty()) {
+            val pinnerBuilder = CertificatePinner.Builder()
+                .add(PIN_HOST, PIN_PRIMARY_SHA256)
+            if (PIN_BACKUP_SHA256.isNotEmpty()) {
+                pinnerBuilder.add(PIN_HOST, PIN_BACKUP_SHA256)
+            }
+            builder.certificatePinner(pinnerBuilder.build())
+        }
+        builder.build()
+    }
+
+    fun isServerEnforced(): Boolean = SERVER_BASE_URL.isNotBlank()
+
+    fun isLeaseActive(ctx: Context?, licenseKey: String = "", deviceId: String = ""): Boolean {
+        if (!isServerEnforced()) return true
+        val nowRt = SystemClock.elapsedRealtime()
+        if (leaseActive && leaseFetchedRt > 0L && leaseServerTs > 0L && leaseExpMs > leaseServerTs) {
+            val elapsedSinceFetch = (nowRt - leaseFetchedRt).coerceAtLeast(0L)
+            val trustedCurrentMs = leaseServerTs + elapsedSinceFetch
+            if (trustedCurrentMs <= leaseExpMs) {
+                // Proactive background renewal when <= 2 hours remaining
+                if (leaseExpMs - trustedCurrentMs <= 7_200_000L && licenseKey.isNotEmpty() && deviceId.isNotEmpty()) {
+                    refreshLeaseAsyncIfNeeded(ctx, licenseKey, deviceId)
+                }
+                return true
+            }
+            // Lease expired -> wipe in-memory runtime config
+            clearInMemoryLease()
+        }
+        if (licenseKey.isNotEmpty() && deviceId.isNotEmpty()) {
+            refreshLeaseAsyncIfNeeded(ctx, licenseKey, deviceId)
+        }
+        return false
+    }
+
+    fun clearInMemoryLease() {
+        leaseActive = false
+        leaseServerTs = 0L
+        leaseExpMs = 0L
+        leaseFetchedRt = 0L
+    }
+
+    fun refreshLeaseAsyncIfNeeded(ctx: Context?, licenseKey: String, deviceId: String) {
+        if (!isServerEnforced()) return
+        val nowRt = SystemClock.elapsedRealtime()
+        if (nowRt - lastAttemptRt < 30_000L) return
+        if (!isRefreshing.compareAndSet(false, true)) return
+        lastAttemptRt = nowRt
+        Thread {
+            try {
+                refreshLeaseSync(ctx, licenseKey, deviceId)
+            } catch (_: Throwable) {
+            } finally {
+                isRefreshing.set(false)
+            }
+        }.apply {
+            isDaemon = true
+            name = "JDrv-Lease"
+            start()
+        }
+    }
+
+    fun refreshLeaseSync(ctx: Context?, licenseKey: String, deviceId: String): Boolean {
+        if (!isServerEnforced()) return true
+        if (licenseKey.isBlank() || deviceId.isBlank()) return false
+        if (!SecurityBridge.isEnvironmentSafe()) {
+            clearInMemoryLease()
+            return false
+        }
+        return try {
+            val certHex = SecurityBridge.expectedCertSha256()
+                .joinToString("") { String.format(Locale.US, "%02x", it.toInt() and 0xFF) }
+            val payload = JSONObject().apply {
+                put("license_key", licenseKey.trim().uppercase(Locale.US))
+                put("device_id", deviceId.trim().uppercase(Locale.US))
+                put("cert_sha256", certHex.ifEmpty { OFFICIAL_CERT_HEX })
+                put("app_version", APP_VERSION_CODE)
+            }.toString()
+
+            val url = "${SERVER_BASE_URL.trimEnd('/')}/v1/lease"
+            val req = Request.Builder()
+                .url(url)
+                .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+
+            leaseClient.newCall(req).execute().use { resp ->
+                val bodyStr = resp.body?.string() ?: ""
+                if (!resp.isSuccessful || bodyStr.isEmpty()) {
+                    lastLeaseError = try { JSONObject(bodyStr).optString("error", "HTTP_${resp.code}") } catch (_: Throwable) { "HTTP_${resp.code}" }
+                    if (resp.code == 403) clearInMemoryLease()
+                    return false
+                }
+                val j = JSONObject(bodyStr)
+                if (!j.optBoolean("ok", false)) {
+                    lastLeaseError = j.optString("error", "REJECTED")
+                    clearInMemoryLease()
+                    return false
+                }
+                val rKey = j.optString("license_key", "").uppercase(Locale.US)
+                val rDev = j.optString("device_id", "").uppercase(Locale.US)
+                val srvTs = j.optLong("server_ts", 0L)
+                val expMs = j.optLong("lease_exp_ms", 0L)
+                val minVer = j.optInt("min_version", 0)
+                val status = j.optString("status", "")
+                val encCfg = j.optString("config_enc", "")
+                val sigEc = j.optString("sig_ec", "")
+
+                if (rKey != licenseKey.trim().uppercase(Locale.US) ||
+                    rDev != deviceId.trim().uppercase(Locale.US) ||
+                    status != "ACTIVE" ||
+                    APP_VERSION_CODE < minVer ||
+                    srvTs <= 1700000000000L ||
+                    expMs <= srvTs
+                ) {
+                    clearInMemoryLease()
+                    return false
+                }
+
+                val canonical = "$rKey|$rDev|$srvTs|$expMs|$minVer|$status|$encCfg"
+                if (sigEc.isNotEmpty() && !SecurityBridge.verifyAsymmetricRemoteSig(canonical, sigEc)) {
+                    lastLeaseError = "BAD_LEASE_SIG"
+                    clearInMemoryLease()
+                    return false
+                }
+
+                if (encCfg.isNotEmpty()) {
+                    val decJson = decryptRuntimeConfig(encCfg, rDev, certHex.ifEmpty { OFFICIAL_CERT_HEX }, srvTs)
+                    val cfgObj = JSONObject(decJson)
+                    val ap = cfgObj.optString("accept_path", "")
+                    if (ap.isNotEmpty()) acceptDispatchPath = ap
+                    val hr = cfgObj.optLong("hold_retry_ms", 0L)
+                    if (hr > 0L) holdRetryMs = hr
+                    serverAutoAcceptEnabled = cfgObj.optBoolean("auto_accept_enabled", true)
+                    serverAutoDeliverEnabled = cfgObj.optBoolean("auto_deliver_enabled", true)
+                }
+
+                leaseServerTs = srvTs
+                leaseExpMs = expMs
+                leaseFetchedRt = SystemClock.elapsedRealtime()
+                leaseActive = true
+                lastLeaseError = ""
+                true
+            }
+        } catch (t: Throwable) {
+            lastLeaseError = t.javaClass.simpleName
+            false
+        }
+    }
+
+    private fun decryptRuntimeConfig(encB64: String, deviceId: String, certHex: String, serverTs: Long): String {
+        val encBytes = Base64.decode(encB64, Base64.DEFAULT)
+        val seed = "JDRV_LEASE_V1|$deviceId|$certHex|$serverTs".toByteArray(Charsets.UTF_8)
+        val keyHash = MessageDigest.getInstance("SHA-256").digest(seed)
+        val plain = ByteArray(encBytes.size)
+        for (i in encBytes.indices) {
+            plain[i] = (encBytes[i].toInt() xor (keyHash[i % keyHash.size].toInt() and 0xFF)).toByte()
+        }
+        return String(plain, Charsets.UTF_8)
+    }
+}
