@@ -329,6 +329,7 @@ internal fun OrderInterceptor.computeLicenseActiveInsideSanedSlow(): Boolean {
         if (savedTrialTs > 1700000000000L && nowMs > savedTrialTs + 1440L * 60_000L) return false
     }
     if (jdrvLicExpiryMs > 0L && nowMs > jdrvLicExpiryMs) return false
+    if (!SignedLeaseManager.isLeaseActive(ctx, jdrvLicKey, jdrvHwDeviceId)) return false
     val ok = verifyCryptographicKeyAndTokenInEngine()
     if (ok && jdrvLicExpiryMs > 0L) {
         val remMs = jdrvLicExpiryMs - nowMs
@@ -344,10 +345,10 @@ internal fun OrderInterceptor.computeLicenseActiveInsideSanedSlow(): Boolean {
 }
 
 fun OrderInterceptor.isAutoAcceptFeatureAllowed(): Boolean =
-    isLicenseActiveInsideSaned() && jdrvRemoteAutoAccept && (jdrvLicFeatureMask and 1) != 0
+    isLicenseActiveInsideSaned() && jdrvRemoteAutoAccept && SignedLeaseManager.serverAutoAcceptEnabled && (jdrvLicFeatureMask and 1) != 0
 
 fun OrderInterceptor.isDeliverOrderFeatureAllowed(): Boolean =
-    isLicenseActiveInsideSaned() && jdrvRemoteDeliverOrder && (jdrvLicFeatureMask and 2) != 0
+    isLicenseActiveInsideSaned() && jdrvRemoteDeliverOrder && SignedLeaseManager.serverAutoDeliverEnabled && (jdrvLicFeatureMask and 2) != 0
 
 fun OrderInterceptor.isFloatingMenuFeatureAllowed(): Boolean =
     isLicenseActiveInsideSaned() && jdrvRemoteFloatingMenu && (jdrvLicFeatureMask and 4) != 0
