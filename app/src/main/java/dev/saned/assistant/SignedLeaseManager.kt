@@ -20,10 +20,11 @@ object SignedLeaseManager {
     // When empty, local ECDSA offline mode remains active until you deploy your server.
     internal const val SERVER_BASE_URL = "https://jdriver-lease-server.jdriver-pro-api.workers.dev"
 
-    // Optional Certificate Pinning for your own server domain (with backup pin)
-    internal const val PIN_HOST = ""
-    internal const val PIN_PRIMARY_SHA256 = "" // e.g. "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
-    internal const val PIN_BACKUP_SHA256 = ""  // e.g. "sha256/BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB="
+    // Certificate Pinning for Cloudflare Workers (WE1 + Let's Encrypt YE2 + GTS Root R4)
+    internal const val PIN_HOST = "jdriver-lease-server.jdriver-pro-api.workers.dev"
+    internal const val PIN_PRIMARY_SHA256 = "sha256/kIdp6NNEd8wsugYyyIYFsi1ylMCED3hZbSR8ZFsa/A4="
+    internal const val PIN_BACKUP_SHA256 = "sha256/s/tdAOmUzd8syaTuqfgGvFcn6DzA5Cmb+Vby1ST+U3Y="
+    internal const val PIN_ROOT_SHA256 = "sha256/mEflZT5enoR1FuXLgYYGqnVEoZvmf9c2bVBpiOjYQ0c="
 
     private const val OFFICIAL_CERT_HEX = "3884b766498a974598f523351f43cc4a7e0dadb405d3e88218a81693efb3420f"
     private const val APP_VERSION_CODE = 311
@@ -53,6 +54,9 @@ object SignedLeaseManager {
                 .add(PIN_HOST, PIN_PRIMARY_SHA256)
             if (PIN_BACKUP_SHA256.isNotEmpty()) {
                 pinnerBuilder.add(PIN_HOST, PIN_BACKUP_SHA256)
+            }
+            if (PIN_ROOT_SHA256.isNotEmpty()) {
+                pinnerBuilder.add(PIN_HOST, PIN_ROOT_SHA256)
             }
             builder.certificatePinner(pinnerBuilder.build())
         }
