@@ -1452,6 +1452,272 @@ class KeyGenActivity : Activity() {
         histCard.addView(historyContainer)
         col.addView(histCard)
 
+        // Remote Server Control Card (Cloudflare Workers + D1)
+        val srvCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBg("#1E293B", 16f, "#334155", 1f)
+            setPadding(dp(16f), dp(16f), dp(16f), dp(16f))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, dp(14f)) }
+        }
+        val srvTitle = TextView(this).apply {
+            text = tr("☁️ التحكم بالسيرفر والمفاتيح عن بُعد", "☁️ Remote Server & License Control")
+            textSize = 15.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#38BDF8"))
+            setPadding(0, 0, 0, dp(10f))
+        }
+        srvCard.addView(srvTitle)
+
+        val adminPrefs = getSharedPreferences("jdrv_keygen_admin_prefs", Context.MODE_PRIVATE)
+        val edtSrvUrl = EditText(this).apply {
+            hint = "https://jdriver-lease-server.jdriver-pro-api.workers.dev"
+            setText(adminPrefs.getString("srv_url", "https://jdriver-lease-server.jdriver-pro-api.workers.dev"))
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#64748B"))
+            background = roundedBg("#0F172A", 10f, "#334155", 1f)
+            setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
+            setSingleLine(true)
+        }
+        srvCard.addView(edtSrvUrl)
+
+        val edtAdminSec = EditText(this).apply {
+            hint = tr("كلمة سر الإدارة (ADMIN_SECRET)", "Admin Secret (ADMIN_SECRET)")
+            setText(adminPrefs.getString("srv_secret", ""))
+            textSize = 12.5f
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#64748B"))
+            background = roundedBg("#0F172A", 10f, "#334155", 1f)
+            setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, dp(8f), 0, dp(8f)) }
+        }
+        srvCard.addView(edtAdminSec)
+
+        val edtMinVer = EditText(this).apply {
+            hint = tr("الحد الأدنى للإصدار (min_version) مثل 311", "Min App Version (min_version) e.g. 311")
+            setText("311")
+            textSize = 12.5f
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#64748B"))
+            background = roundedBg("#0F172A", 10f, "#334155", 1f)
+            setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        }
+        srvCard.addView(edtMinVer)
+
+        val chkSrvAutoAccept = CheckBox(this).apply {
+            text = tr("⚡ السماح بالقبول التلقائي عن بُعد (Auto-Accept)", "⚡ Remote Auto-Accept Enabled")
+            isChecked = true
+            setTextColor(Color.parseColor("#E2E8F0"))
+            textSize = 12.5f
+        }
+        srvCard.addView(chkSrvAutoAccept)
+
+        val chkSrvAutoDeliver = CheckBox(this).apply {
+            text = tr("🚚 السماح بالتوصيل التلقائي عن بُعد (Auto-Deliver)", "🚚 Remote Auto-Deliver Enabled")
+            isChecked = true
+            setTextColor(Color.parseColor("#E2E8F0"))
+            textSize = 12.5f
+        }
+        srvCard.addView(chkSrvAutoDeliver)
+
+        val srvStatusTv = TextView(this).apply {
+            text = ""
+            textSize = 11.5f
+            setTextColor(Color.parseColor("#94A3B8"))
+            setPadding(0, dp(4f), 0, dp(6f))
+        }
+        srvCard.addView(srvStatusTv)
+
+        val srvListContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        fun serverRequest(path: String, method: String, bodyJson: String?, onDone: (Boolean, String) -> Unit) {
+            val baseUrl = edtSrvUrl.text.toString().trim().trimEnd('/')
+            val sec = edtAdminSec.text.toString().trim()
+            if (baseUrl.isEmpty() || sec.isEmpty()) {
+                onDone(false, tr("أدخل رابط السيرفر وكلمة سر الإدارة أولاً", "Enter server URL & ADMIN_SECRET first"))
+                return
+            }
+            adminPrefs.edit().putString("srv_url", baseUrl).putString("srv_secret", sec).apply()
+            Thread {
+                try {
+                    val conn = (java.net.URL("$baseUrl$path").openConnection() as java.net.HttpURLConnection).apply {
+                        requestMethod = method
+                        connectTimeout = 8000
+                        readTimeout = 10000
+                        setRequestProperty("X-Admin-Secret", sec)
+                        setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                        if (bodyJson != null) {
+                            doOutput = true
+                            outputStream.use { it.write(bodyJson.toByteArray(Charsets.UTF_8)) }
+                        }
+                    }
+                    val code = conn.responseCode
+                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                    val txt = stream?.bufferedReader()?.readText() ?: ""
+                    runOnUiThread { onDone(code in 200..299, txt) }
+                } catch (t: Throwable) {
+                    runOnUiThread { onDone(false, t.message ?: "Error") }
+                }
+            }.start()
+        }
+
+        lateinit var reloadServerLicenses: () -> Unit
+        reloadServerLicenses = {
+            srvStatusTv.text = tr("⏳ جارٍ الاتصال بالسيرفر...", "⏳ Loading from server...")
+            serverRequest("/v1/admin/licenses", "GET", null) { ok, resp ->
+                if (!ok) {
+                    srvStatusTv.setTextColor(Color.parseColor("#F87171"))
+                    srvStatusTv.text = "❌ $resp"
+                    return@serverRequest
+                }
+                try {
+                    val j = JSONObject(resp)
+                    val cfg = j.optJSONObject("config")
+                    if (cfg != null) {
+                        edtMinVer.setText(cfg.optInt("min_version", 311).toString())
+                        val rt = try { JSONObject(cfg.optString("runtime_config_json", "{}")) } catch (_: Throwable) { JSONObject() }
+                        chkSrvAutoAccept.isChecked = rt.optBoolean("auto_accept_enabled", true)
+                        chkSrvAutoDeliver.isChecked = rt.optBoolean("auto_deliver_enabled", true)
+                    }
+                    val arr = j.optJSONArray("licenses") ?: JSONArray()
+                    srvStatusTv.setTextColor(Color.parseColor("#34D399"))
+                    srvStatusTv.text = tr("✅ متصل — عدد المفاتيح: ${arr.length()}", "✅ Connected — Licenses: ${arr.length()}")
+                    srvListContainer.removeAllViews()
+                    for (i in 0 until arr.length()) {
+                        val item = arr.optJSONObject(i) ?: continue
+                        val lKey = item.optString("license_key", "")
+                        val lDev = item.optString("device_id", "").ifEmpty { "*" }
+                        val lStat = item.optString("status", "ACTIVE")
+                        val lIp = item.optString("last_ip", "-")
+                        val isAct = lStat == "ACTIVE"
+
+                        val row = LinearLayout(this).apply {
+                            orientation = LinearLayout.VERTICAL
+                            background = roundedBg("#0F172A", 12f, if (isAct) "#10B981" else "#EF4444", 1f)
+                            setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
+                            layoutParams = LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT,
+                                LinearLayout.LayoutParams.WRAP_CONTENT
+                            ).apply { setMargins(0, 0, 0, dp(8f)) }
+                        }
+                        val tvInfo = TextView(this).apply {
+                            text = "${if (isAct) "🟢" else "⛔"} $lStat  •  $lDev  •  IP: $lIp
+$lKey"
+                            textSize = 11.5f
+                            typeface = Typeface.MONOSPACE
+                            setTextColor(Color.parseColor("#E2E8F0"))
+                        }
+                        row.addView(tvInfo)
+
+                        val btnRow = LinearLayout(this).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            setPadding(0, dp(8f), 0, 0)
+                        }
+                        val btnToggle = Button(this).apply {
+                            text = if (isAct) tr("🚫 حظر", "🚫 Block") else tr("✅ تفعيل", "✅ Unblock")
+                            textSize = 11.5f
+                            setTextColor(Color.WHITE)
+                            background = roundedBg(if (isAct) "#D97706" else "#059669", 8f)
+                            layoutParams = LinearLayout.LayoutParams(0, dp(36f), 1f).apply { setMargins(0, 0, dp(6f), 0) }
+                            setOnClickListener {
+                                val nextStat = if (isAct) "REVOKED" else "ACTIVE"
+                                val body = JSONObject().apply {
+                                    put("license_key", lKey)
+                                    put("device_id", if (lDev == "*") "" else lDev)
+                                    put("status", nextStat)
+                                }.toString()
+                                serverRequest("/v1/admin/license", "POST", body) { sOk, _ ->
+                                    if (sOk) reloadServerLicenses()
+                                }
+                            }
+                        }
+                        val btnDel = Button(this).apply {
+                            text = tr("🗑️ حذف", "🗑️ Delete")
+                            textSize = 11.5f
+                            setTextColor(Color.WHITE)
+                            background = roundedBg("#DC2626", 8f)
+                            layoutParams = LinearLayout.LayoutParams(0, dp(36f), 1f).apply { setMargins(0, 0, dp(6f), 0) }
+                            setOnClickListener {
+                                val body = JSONObject().apply { put("license_key", lKey) }.toString()
+                                serverRequest("/v1/admin/license/delete", "POST", body) { dOk, _ ->
+                                    if (dOk) reloadServerLicenses()
+                                }
+                            }
+                        }
+                        val btnCopy = Button(this).apply {
+                            text = tr("📋 نسخ", "📋 Copy")
+                            textSize = 11.5f
+                            setTextColor(Color.WHITE)
+                            background = roundedBg("#334155", 8f)
+                            layoutParams = LinearLayout.LayoutParams(0, dp(36f), 0.8f)
+                            setOnClickListener {
+                                val clip = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clip.setPrimaryClip(ClipData.newPlainText("J-Driver Key", lKey))
+                                Toast.makeText(this@KeyGenActivity, tr("✅ تم النسخ", "✅ Copied"), Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        btnRow.addView(btnToggle)
+                        btnRow.addView(btnDel)
+                        btnRow.addView(btnCopy)
+                        row.addView(btnRow)
+                        srvListContainer.addView(row)
+                    }
+                } catch (t: Throwable) {
+                    srvStatusTv.setTextColor(Color.parseColor("#F87171"))
+                    srvStatusTv.text = "❌ ${t.message}"
+                }
+            }
+        }
+
+        val srvBtns = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(4f), 0, dp(10f))
+        }
+        val btnFetchSrv = Button(this).apply {
+            text = tr("🔄 جلب المفاتيح", "🔄 Load Keys")
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            background = roundedBg("#0284C7", 10f)
+            layoutParams = LinearLayout.LayoutParams(0, dp(42f), 1f).apply { setMargins(0, 0, dp(6f), 0) }
+            setOnClickListener { reloadServerLicenses() }
+        }
+        val btnSaveSrvCfg = Button(this).apply {
+            text = tr("💾 حفظ إعدادات السيرفر", "💾 Save Config")
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            background = roundedBg("#059669", 10f)
+            layoutParams = LinearLayout.LayoutParams(0, dp(42f), 1f)
+            setOnClickListener {
+                val mv = edtMinVer.text.toString().trim().toIntOrNull() ?: 311
+                val body = JSONObject().apply {
+                    put("min_version", mv)
+                    put("auto_accept_enabled", chkSrvAutoAccept.isChecked)
+                    put("auto_deliver_enabled", chkSrvAutoDeliver.isChecked)
+                }.toString()
+                serverRequest("/v1/admin/config", "POST", body) { ok, resp ->
+                    srvStatusTv.setTextColor(Color.parseColor(if (ok) "#34D399" else "#F87171"))
+                    srvStatusTv.text = if (ok) tr("✅ تم حفظ إعدادات السيرفر", "✅ Server config saved") else "❌ $resp"
+                }
+            }
+        }
+        srvBtns.addView(btnFetchSrv)
+        srvBtns.addView(btnSaveSrvCfg)
+        srvCard.addView(srvBtns)
+        srvCard.addView(srvListContainer)
+        col.addView(srvCard)
+
         scroll.addView(col)
         return scroll
     }
