@@ -138,13 +138,13 @@ object SignedLeaseManager {
                 if (!resp.isSuccessful || bodyStr.isEmpty()) {
                     lastLeaseError = try { JSONObject(bodyStr).optString("error", "HTTP_${resp.code}") } catch (_: Throwable) { "HTTP_${resp.code}" }
                     if (resp.code == 403) clearInMemoryLease()
-                    return false
+                    return@use false
                 }
                 val j = JSONObject(bodyStr)
                 if (!j.optBoolean("ok", false)) {
                     lastLeaseError = j.optString("error", "REJECTED")
                     clearInMemoryLease()
-                    return false
+                    return@use false
                 }
                 val rKey = j.optString("license_key", "").uppercase(Locale.US)
                 val rDev = j.optString("device_id", "").uppercase(Locale.US)
@@ -163,14 +163,14 @@ object SignedLeaseManager {
                     expMs <= srvTs
                 ) {
                     clearInMemoryLease()
-                    return false
+                    return@use false
                 }
 
                 val canonical = "$rKey|$rDev|$srvTs|$expMs|$minVer|$status|$encCfg"
                 if (sigEc.isNotEmpty() && !SecurityBridge.verifyAsymmetricRemoteSig(canonical, sigEc)) {
                     lastLeaseError = "BAD_LEASE_SIG"
                     clearInMemoryLease()
-                    return false
+                    return@use false
                 }
 
                 if (encCfg.isNotEmpty()) {
