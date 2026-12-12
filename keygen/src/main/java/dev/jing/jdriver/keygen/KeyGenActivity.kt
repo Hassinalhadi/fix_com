@@ -1613,8 +1613,7 @@ class KeyGenActivity : Activity() {
                             ).apply { setMargins(0, 0, 0, dp(8f)) }
                         }
                         val tvInfo = TextView(this).apply {
-                            text = "${if (isAct) "🟢" else "⛔"} $lStat  •  $lDev  •  IP: $lIp
-$lKey"
+                            text = "${if (isAct) "🟢" else "⛔"} $lStat  •  $lDev  •  IP: $lIp\n$lKey"
                             textSize = 11.5f
                             typeface = Typeface.MONOSPACE
                             setTextColor(Color.parseColor("#E2E8F0"))
