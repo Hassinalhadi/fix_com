@@ -18,7 +18,7 @@ object SignedLeaseManager {
 
     // Set your deployed Cloudflare Worker URL here (e.g. "https://jdriver-lease-server.xxx.workers.dev")
     // When empty, local ECDSA offline mode remains active until you deploy your server.
-    internal const val SERVER_BASE_URL = ""
+    internal const val SERVER_BASE_URL = "https://jdriver-lease-server.jdriver-pro-api.workers.dev"
 
     // Optional Certificate Pinning for your own server domain (with backup pin)
     internal const val PIN_HOST = ""
