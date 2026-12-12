@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    name: Build J-Driver PRO & KeyGen Admin (Fast Cached Gradle)
+    name: Build J-Driver PRO & KeyGen Admin (OLLVM + Fast Cached Gradle)
     runs-on: ubuntu-latest
 
     steps:
@@ -26,6 +26,60 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
+
+      - name: Cache Amice OLLVM NDK Toolchain
+        id: cache-amice
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/amice-ndk
+          key: amice-ollvm-ndk-r30-v1
+
+      - name: Setup Amice OLLVM NDK Toolchain
+        if: steps.cache-amice.outputs.cache-hit != 'true'
+        run: |
+          set -e
+          mkdir -p "${{ runner.temp }}/amice-ndk"
+          DOWNLOAD_URL=$(python3 - << 'EOF'
+          import json, urllib.request
+          fallback = "https://github.com/fuqiuluo/amice/releases/download/v0.1.6-beta.2/amice-android-ndk-r30-linux-x86_64.tar.gz"
+          try:
+              req = urllib.request.Request(
+                  "https://api.github.com/repos/fuqiuluo/amice/releases/latest",
+                  headers={"User-Agent": "JDriver-CI"}
+              )
+              with urllib.request.urlopen(req, timeout=15) as r:
+                  data = json.loads(r.read().decode("utf-8"))
+              assets = data.get("assets", [])
+              for preferred in ("amice-android-ndk-r30-linux-x86_64.tar.gz", "amice-android-ndk-r29-linux-x86_64.tar.gz"):
+                  for a in assets:
+                      if a.get("name") == preferred:
+                          print(a["browser_download_url"])
+                          raise SystemExit(0)
+          except Exception:
+              pass
+          print(fallback)
+          EOF
+          )
+          echo "Downloading Amice OLLVM NDK from: $DOWNLOAD_URL"
+          curl -fsSL --retry 3 "$DOWNLOAD_URL" -o "${{ runner.temp }}/amice-ndk.tar.gz"
+          tar -xzf "${{ runner.temp }}/amice-ndk.tar.gz" -C "${{ runner.temp }}/amice-ndk" --strip-components=1
+          rm -f "${{ runner.temp }}/amice-ndk.tar.gz"
+          ls -la "${{ runner.temp }}/amice-ndk/amice/bin"
+
+      - name: Configure OLLVM Environment
+        run: |
+          {
+            echo "AMICE_NDK_DIR=${{ runner.temp }}/amice-ndk"
+            echo "AMICE_OLLVM_ENABLE=true"
+            echo "AMICE_STRING_ENCRYPTION=true"
+            echo "AMICE_FLATTEN=true"
+            echo "AMICE_BOGUS_CONTROL_FLOW=true"
+            echo "AMICE_INDIRECT_CALL=true"
+            echo "AMICE_INDIRECT_BRANCH=true"
+            echo "AMICE_SPLIT_BASIC_BLOCK=true"
+            echo "AMICE_MBA=true"
+            echo "AMICE_PANIC_POLICY=skip"
+          } >> "$GITHUB_ENV"
 
       - name: Setup Gradle 8.5 (with Build Cache)
         uses: gradle/actions/setup-gradle@v3
@@ -64,6 +118,7 @@ jobs:
           body: |
             ### 🚀 J-Driver PRO v3.1.1 (Build #${{ github.run_number }})
             - بنية مشروع نظيفة ومباشرة بدون سكربتات حقن في `build.yml` مع تسريع البناء عبر Gradle Cache.
+            - تعمية المكتبة الأصلية `libjdriver_sec.so` بتقنيات OLLVM (تسطيح التحكم، تشفير النصوص، التفرع الوهمي، والاستدعاءات غير المباشرة).
             - واجهة Jetpack Compose Material 3 حديثة مع الحفاظ الكامل على جميع الوظائف والإعدادات والخريطة.
             - جميع إصلاحات الأداء والسلاسة وحفظ زر `Floating Hold-Accept` وتزامن المسار مدمجة مباشرة في الكود المصدري.
           files: |
