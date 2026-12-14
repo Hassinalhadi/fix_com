@@ -1636,6 +1636,17 @@ object OrderInterceptor {
               }
               checkAndAutoRestartOnModuleUpdate(ctx)
               val nowRt = SystemClock.elapsedRealtime()
+              val curNetHandle = getUnderlyingNonVpnNetworkHandle(ctx)
+              if (curNetHandle != -1L && lastObservedNonVpnNetHandle != -1L && curNetHandle != lastObservedNonVpnNetHandle) {
+                  lastObservedNonVpnNetHandle = curNetHandle
+                  pinnedSanedEdgeAddrs = emptyList()
+                  lastEdgeProbeRt = 0L
+                  lastObservedCfPop = ""
+                  try { httpClient.connectionPool.evictAll() } catch (_: Throwable) {}
+                  DiagnosticLogger.logStep("EdgeRoute", "Physical non-VPN network changed -> evicted pool & re-probing Riyadh (-RUH) IPv4")
+              } else if (curNetHandle != -1L && lastObservedNonVpnNetHandle == -1L) {
+                  lastObservedNonVpnNetHandle = curNetHandle
+              }
               if ((nowRt - lastSocketTouchRealtime) >= 3_800L && apiInFlightIds.isEmpty()) {
                   lastSocketTouchRealtime = nowRt
                   try {
@@ -1646,19 +1657,37 @@ object OrderInterceptor {
                       httpClient.newCall(warmReq).execute().use { warmResp ->
                           val warmRtt = (System.nanoTime() - t0) / 1_000_000L
                           val cfRay = warmResp.header("cf-ray") ?: ""
-                          val pop = cfRay.substringAfterLast("-", "")
+                          val pop = cfRay.substringAfterLast("-", "").uppercase()
+                          val vpnActive = isVpnTransportActive(ctx)
                           if (pop.isNotEmpty() && pop != lastObservedCfPop) {
                               lastObservedCfPop = pop
-                              DiagnosticLogger.logStep("EdgeRoute", "Keep-alive gateway.saned.io connected to Cloudflare POP -$pop (cfRay=$cfRay, rtt=${warmRtt}ms, ver=A17_V8)")
+                              DiagnosticLogger.logStep("EdgeRoute", "Keep-alive gateway.saned.io -> POP -$pop (cfRay=$cfRay, rtt=${warmRtt}ms, vpnActive=$vpnActive, ver=A17_V9)")
                           }
-                          if (pinnedSanedEdgeAddrs.isEmpty() && (nowRt - lastEdgeProbeRt) > 60_000L) {
+                          val needRuhProbe = (pinnedSanedEdgeAddrs.isEmpty() || (pop.isNotEmpty() && pop != "RUH"))
+                          if (needRuhProbe && (nowRt - lastEdgeProbeRt) > 20_000L) {
                               lastEdgeProbeRt = nowRt
-                              val dohAddrs = resolveSaudiEdgeIpsViaDoh("gateway.saned.io")
-                              val sysV4 = try { okhttp3.Dns.SYSTEM.lookup("gateway.saned.io").filterIsInstance<java.net.Inet4Address>() } catch (_: Throwable) { emptyList() }
-                              val combined = (dohAddrs + sysV4).distinctBy { it.hostAddress }
-                              if (combined.isNotEmpty()) {
-                                  pinnedSanedEdgeAddrs = combined
-                                  DiagnosticLogger.logStep("EdgeRoute", "Pinned gateway.saned.io IPv4s ${combined.map { it.hostAddress }} (keep-alive socket preserved warm, rtt=${warmRtt}ms)")
+                              val bestIps = probeBestRiyadhEdgeIps("gateway.saned.io", ctx)
+                              if (bestIps.isNotEmpty()) {
+                                  val prevIps = pinnedSanedEdgeAddrs.map { it.hostAddress }
+                                  val nextIps = bestIps.map { it.hostAddress }
+                                  pinnedSanedEdgeAddrs = bestIps
+                                  if (pop != "RUH" || prevIps != nextIps) {
+                                      try { httpClient.connectionPool.evictAll() } catch (_: Throwable) {}
+                                      // Immediately warm a fresh IPv4 non-VPN socket on the newly pinned Riyadh IP
+                                      try {
+                                          val reWarmReq = Request.Builder().url("https://gateway.saned.io/").head()
+                                              .header("User-Agent", "okhttp/5.1.0")
+                                              .build()
+                                          val rt0 = System.nanoTime()
+                                          httpClient.newCall(reWarmReq).execute().use { rw ->
+                                              val rwRtt = (System.nanoTime() - rt0) / 1_000_000L
+                                              val rwRay = rw.header("cf-ray") ?: ""
+                                              val rwPop = rwRay.substringAfterLast("-", "").uppercase()
+                                              if (rwPop.isNotEmpty()) lastObservedCfPop = rwPop
+                                              DiagnosticLogger.logStep("EdgeRoute", "Re-pinned IPv4 $nextIps -> POP -$rwPop (rtt=${rwRtt}ms, vpnActive=$vpnActive)")
+                                          }
+                                      } catch (_: Throwable) {}
+                                  }
                               }
                           }
                       }
@@ -6099,6 +6128,7 @@ object OrderInterceptor {
     @Volatile internal var pinnedSanedEdgeAddrs: List<java.net.InetAddress> = emptyList()
     @Volatile internal var lastEdgeProbeRt: Long = 0L
     @Volatile internal var lastObservedCfPop: String = ""
+    @Volatile internal var lastObservedNonVpnNetHandle: Long = -1L
     @Volatile internal var initialModuleApkStamp: String = ""
 
     internal fun checkAndAutoRestartOnModuleUpdate(ctx: Context) {
@@ -6134,42 +6164,255 @@ object OrderInterceptor {
         } catch (_: Throwable) {}
     }
 
+    internal fun isVpnTransportActive(ctx: Context?): Boolean {
+        if (ctx == null) return false
+        return try {
+            val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val active = cm.activeNetwork
+                val caps = if (active != null) cm.getNetworkCapabilities(active) else null
+                if (caps != null && caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) return true
+            }
+            @Suppress("DEPRECATION")
+            for (net in cm.allNetworks) {
+                val caps = cm.getNetworkCapabilities(net) ?: continue
+                if (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) return true
+            }
+            false
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    internal fun findUnderlyingNonVpnNetwork(ctx: Context?): android.net.Network? {
+        if (ctx == null) return null
+        return try {
+            val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return null
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val active = cm.activeNetwork
+                if (active != null) {
+                    val activeCaps = cm.getNetworkCapabilities(active)
+                    if (activeCaps != null &&
+                        activeCaps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                        !activeCaps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)
+                    ) {
+                        return active
+                    }
+                }
+            }
+            var bestNet: android.net.Network? = null
+            var bestScore = -1
+            @Suppress("DEPRECATION")
+            for (net in cm.allNetworks) {
+                val caps = cm.getNetworkCapabilities(net) ?: continue
+                if (!caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue
+                if (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) continue
+                var score = 1
+                if (caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)) score += 10
+                if (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) score += 4
+                else if (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)) score += 3
+                if (score > bestScore) {
+                    bestScore = score
+                    bestNet = net
+                }
+            }
+            bestNet
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    internal fun getUnderlyingNonVpnNetworkHandle(ctx: Context?): Long {
+        val net = findUnderlyingNonVpnNetwork(ctx) ?: return -1L
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) net.networkHandle else net.hashCode().toLong()
+        } catch (_: Throwable) {
+            -1L
+        }
+    }
+
+    internal fun createBypassVpnSocketFactory(): javax.net.SocketFactory {
+        return object : javax.net.SocketFactory() {
+            private fun getTargetFactory(): javax.net.SocketFactory {
+                val nonVpnNet = findUnderlyingNonVpnNetwork(appContext)
+                return try {
+                    nonVpnNet?.socketFactory ?: getDefault()
+                } catch (_: Throwable) {
+                    getDefault()
+                }
+            }
+
+            override fun createSocket(): java.net.Socket {
+                return try {
+                    getTargetFactory().createSocket()
+                } catch (_: Throwable) {
+                    getDefault().createSocket()
+                }
+            }
+
+            override fun createSocket(host: String, port: Int): java.net.Socket {
+                return try {
+                    getTargetFactory().createSocket(host, port)
+                } catch (_: Throwable) {
+                    getDefault().createSocket(host, port)
+                }
+            }
+
+            override fun createSocket(host: String, port: Int, localHost: java.net.InetAddress, localPort: Int): java.net.Socket {
+                return try {
+                    getTargetFactory().createSocket(host, port, localHost, localPort)
+                } catch (_: Throwable) {
+                    getDefault().createSocket(host, port, localHost, localPort)
+                }
+            }
+
+            override fun createSocket(host: java.net.InetAddress, port: Int): java.net.Socket {
+                return try {
+                    getTargetFactory().createSocket(host, port)
+                } catch (_: Throwable) {
+                    getDefault().createSocket(host, port)
+                }
+            }
+
+            override fun createSocket(address: java.net.InetAddress, port: Int, localAddress: java.net.InetAddress, localPort: Int): java.net.Socket {
+                return try {
+                    getTargetFactory().createSocket(address, port, localAddress, localPort)
+                } catch (_: Throwable) {
+                    getDefault().createSocket(address, port, localAddress, localPort)
+                }
+            }
+        }
+    }
+
+    internal fun parseIpv4Literal(ipStr: String, hostname: String): java.net.InetAddress? {
+        val clean = ipStr.trim()
+        if (clean.count { it == '.' } != 3) return null
+        return try {
+            val parts = clean.split('.')
+            if (parts.size != 4) return null
+            val bytes = ByteArray(4)
+            for (idx in 0..3) {
+                val v = parts[idx].toInt()
+                if (v < 0 || v > 255) return null
+                bytes[idx] = v.toByte()
+            }
+            java.net.InetAddress.getByAddress(hostname, bytes)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun createRawIpTransportClient(dnsOverride: okhttp3.Dns? = null): OkHttpClient {
+        val trustAllCerts = arrayOf<TrustManager>(object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+            override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
+        })
+        val sslContext = SSLContext.getInstance("TLS")
+        sslContext.init(null, trustAllCerts, SecureRandom())
+        val builder = OkHttpClient.Builder()
+            .socketFactory(createBypassVpnSocketFactory())
+            .sslSocketFactory(sslContext.socketFactory, trustAllCerts[0] as X509TrustManager)
+            .hostnameVerifier { _, _ -> true }
+            .connectionPool(ConnectionPool(2, 10, TimeUnit.SECONDS))
+            .connectTimeout(1600, TimeUnit.MILLISECONDS)
+            .readTimeout(1600, TimeUnit.MILLISECONDS)
+            .writeTimeout(1600, TimeUnit.MILLISECONDS)
+        if (dnsOverride != null) builder.dns(dnsOverride)
+        return builder.build()
+    }
+
     internal fun resolveSaudiEdgeIpsViaDoh(hostname: String): List<java.net.InetAddress> {
         val out = ArrayList<java.net.InetAddress>()
+        // Use raw IPv4 DoH servers directly so Android Private DNS & carrier IPv6 are completely bypassed
         val dohUrls = listOf(
-            "https://dns.google/resolve?name=$hostname&type=A&edns_client_subnet=212.118.0.0/16",
-            "https://1.1.1.1/dns-query?name=$hostname&type=A"
+            "https://8.8.8.8/resolve?name=$hostname&type=A&edns_client_subnet=212.118.0.0/16",
+            "https://1.1.1.1/dns-query?name=$hostname&type=A",
+            "https://8.8.4.4/resolve?name=$hostname&type=A&edns_client_subnet=212.118.0.0/16",
+            "https://1.0.0.1/dns-query?name=$hostname&type=A"
         )
+        val rawIpDns = object : okhttp3.Dns {
+            override fun lookup(host: String): List<java.net.InetAddress> {
+                val parsed = parseIpv4Literal(host, host)
+                if (parsed != null) return listOf(parsed)
+                return okhttp3.Dns.SYSTEM.lookup(host).filterIsInstance<java.net.Inet4Address>()
+            }
+        }
+        val dohClient = try { createRawIpTransportClient(rawIpDns) } catch (_: Throwable) { null } ?: return out
         for (u in dohUrls) {
             try {
-                val conn = (java.net.URL(u).openConnection() as java.net.HttpURLConnection).apply {
-                    connectTimeout = 1800
-                    readTimeout = 1800
-                    requestMethod = "GET"
-                    setRequestProperty("Accept", "application/dns-json")
-                }
-                if (conn.responseCode in 200..299) {
-                    val txt = conn.inputStream.bufferedReader().use { it.readText() }
-                    val ans = JSONObject(txt).optJSONArray("Answer")
-                    if (ans != null) {
-                        for (i in 0 until ans.length()) {
-                            val obj = ans.optJSONObject(i) ?: continue
-                            if (obj.optInt("type") == 1) {
-                                val ipStr = obj.optString("data", "").trim()
-                                if (ipStr.isNotEmpty() && ipStr.count { it == '.' } == 3) {
-                                    val parts = ipStr.split('.')
-                                    val bytes = ByteArray(4) { idx -> (parts[idx].toInt() and 0xFF).toByte() }
-                                    out.add(java.net.InetAddress.getByAddress(hostname, bytes))
+                val req = Request.Builder()
+                    .url(u)
+                    .get()
+                    .header("Accept", "application/dns-json")
+                    .build()
+                dohClient.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val txt = resp.body?.string() ?: ""
+                        val ans = JSONObject(txt).optJSONArray("Answer")
+                        if (ans != null) {
+                            for (i in 0 until ans.length()) {
+                                val obj = ans.optJSONObject(i) ?: continue
+                                if (obj.optInt("type") == 1) {
+                                    val addr = parseIpv4Literal(obj.optString("data", ""), hostname)
+                                    if (addr != null) out.add(addr)
                                 }
                             }
                         }
                     }
                 }
-                conn.disconnect()
-                if (out.isNotEmpty()) break
             } catch (_: Throwable) {}
         }
-        return out
+        return out.distinctBy { it.hostAddress }
+    }
+
+    internal fun probeBestRiyadhEdgeIps(hostname: String, ctx: Context?): List<java.net.InetAddress> {
+        val dohAddrs = resolveSaudiEdgeIpsViaDoh(hostname)
+        val sysV4 = try {
+            okhttp3.Dns.SYSTEM.lookup(hostname).filterIsInstance<java.net.Inet4Address>()
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        val candidates = (dohAddrs + sysV4).distinctBy { it.hostAddress }.take(6)
+        if (candidates.isEmpty()) return emptyList()
+
+        data class ProbeResult(val addr: java.net.InetAddress, val pop: String, val rttMs: Long)
+        val results = ArrayList<ProbeResult>()
+
+        for (cand in candidates) {
+            try {
+                val singleIpDns = object : okhttp3.Dns {
+                    override fun lookup(host: String): List<java.net.InetAddress> = listOf(cand)
+                }
+                val probeClient = createRawIpTransportClient(singleIpDns)
+                val t0 = System.nanoTime()
+                val req = Request.Builder()
+                    .url("https://$hostname/")
+                    .head()
+                    .header("User-Agent", "okhttp/5.1.0")
+                    .header("Connection", "close")
+                    .build()
+                probeClient.newCall(req).execute().use { resp ->
+                    val rtt = (System.nanoTime() - t0) / 1_000_000L
+                    val pop = (resp.header("cf-ray") ?: "").substringAfterLast("-", "").uppercase()
+                    results.add(ProbeResult(cand, pop, rtt))
+                }
+                try { probeClient.connectionPool.evictAll() } catch (_: Throwable) {}
+            } catch (_: Throwable) {}
+        }
+
+        if (results.isEmpty()) return candidates
+        val ruhFirst = results.sortedWith(
+            compareBy<ProbeResult>(
+                { if (it.pop == "RUH") 0 else if (it.pop in setOf("JED", "DMM", "KWI", "BAH", "DXB", "MCT")) 1 else 2 },
+                { it.rttMs }
+            )
+        )
+        val summary = ruhFirst.joinToString { "${it.addr.hostAddress}->-${it.pop}(${it.rttMs}ms)" }
+        val vpnActive = isVpnTransportActive(ctx)
+        val hasNonVpn = findUnderlyingNonVpnNetwork(ctx) != null
+        DiagnosticLogger.logStep("EdgeRoute", "Probe IPv4 candidates: [$summary] | vpnActive=$vpnActive, nonVpnBypass=$hasNonVpn")
+        return ruhFirst.map { it.addr }
     }
 
     internal fun createUnsafeOkHttpClient(): OkHttpClient {
@@ -6196,22 +6439,30 @@ object OrderInterceptor {
                         if (isSaned && cachedSanedAddrs.isNotEmpty() && (nowRt - lastDnsResolveRt) < 120_000L) {
                             return cachedSanedAddrs
                         }
-                        val all = okhttp3.Dns.SYSTEM.lookup(hostname)
-                        // Strictly prefer IPv4 (Inet4Address) over IPv6 (Inet6Address) to avoid carrier IPv6 routing to Marseille (-MRS, ~120ms) instead of Riyadh (-RUH, ~25ms)
-                        val v4Only = all.filterIsInstance<java.net.Inet4Address>()
-                        val v4First = if (v4Only.isNotEmpty()) v4Only + all.filter { it !is java.net.Inet4Address } else all
-                        if (isSaned && v4First.isNotEmpty()) {
-                            cachedSanedAddrs = v4First
+                        val sysAll = try { okhttp3.Dns.SYSTEM.lookup(hostname) } catch (_: Throwable) { emptyList() }
+                        // Strictly IPv4-only for saned.io / jahez.net so carrier IPv6 or Private DNS AAAA never routes to Marseille (-MRS)
+                        val v4Only = sysAll.filterIsInstance<java.net.Inet4Address>()
+                        val resolved = if (isSaned) {
+                            v4Only.ifEmpty { resolveSaudiEdgeIpsViaDoh(hostname) }
+                        } else {
+                            v4Only.ifEmpty { sysAll }
+                        }
+                        if (isSaned && resolved.isNotEmpty()) {
+                            cachedSanedAddrs = resolved
                             lastDnsResolveRt = nowRt
                         }
-                        v4First
+                        resolved.ifEmpty { sysAll }
                     } catch (_: Throwable) {
-                        okhttp3.Dns.SYSTEM.lookup(hostname)
+                        val fallbackDoh = if (hostname.contains("saned.io", ignoreCase = true) || hostname.contains("jahez.net", ignoreCase = true)) {
+                            resolveSaudiEdgeIpsViaDoh(hostname)
+                        } else emptyList()
+                        fallbackDoh.ifEmpty { okhttp3.Dns.SYSTEM.lookup(hostname).filterIsInstance<java.net.Inet4Address>() }
                     }
                 }
             }
 
             OkHttpClient.Builder()
+                .socketFactory(createBypassVpnSocketFactory())
                 .sslSocketFactory(sslSocketFactory, trustAllCerts[0] as X509TrustManager)
                 .hostnameVerifier { _, _ -> true }
                 .dns(fastIpv4Dns)
@@ -6224,6 +6475,7 @@ object OrderInterceptor {
                 .build()
         } catch (_: Throwable) {
             OkHttpClient.Builder()
+                .socketFactory(createBypassVpnSocketFactory())
                 .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
                 .pingInterval(3, TimeUnit.SECONDS)
                 .retryOnConnectionFailure(true)
