@@ -459,7 +459,7 @@ object OrderInterceptor {
                     }
                 }
                 DiagnosticLogger.logStep("UiAcceptDiag", "Order #$orderIdInt screen opened [mode=A17_SINGLE_CLEAN] (hasToken=${cachedAuthToken.isNotEmpty()}, inFlight=${apiInFlightIds.contains(orderIdInt)}) -> single 0.0ms API stream active")
-                for (delayMs in listOf(350L, 950L)) {
+                for (delayMs in listOf(120L, 350L, 950L)) {
                     mainHandler.postDelayed({
                         try {
                             if (apiConfirmedAcceptIds.contains(orderIdInt)) {
@@ -4993,7 +4993,9 @@ object OrderInterceptor {
                             notifyUser = true
                         )
                         // Lhs1 connection pool refresh (matching SanedAssistant-98 Lhs1.b): evict stale HTTP/2 connections & re-warm active socket!
-                        refreshConnectionOnHttp400(ctx)
+                        if (!body.contains("already accepted", ignoreCase = true)) {
+                            refreshConnectionOnHttp400(ctx)
+                        }
                         // CRITICAL: Do NOT add to apiConfirmedAcceptIds or close IncomingDispatchActivity on HTTP 400!
                         // Instead, immediately trigger UI button click on IncomingDispatchActivity if open!
                         currentActivity?.let { act ->
