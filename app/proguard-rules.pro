@@ -110,18 +110,6 @@
 
 }
 
--assumenosideeffects class dev.saned.assistant.DiagnosticLogger {
-
-    public static void logStep(...);
-
-    public static void logWarn(...);
-
-    public static void logError(...);
-
-    public static void logHook(...);
-
-}
-
 # Strip Kotlin parameter-name check strings from release DEX
 
 -assumenosideeffects class kotlin.jvm.internal.Intrinsics {
