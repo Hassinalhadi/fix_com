@@ -4330,6 +4330,10 @@ object OrderInterceptor {
             return "DRY_RUN" to "All gates passed (Dry-Run)"
         }
 
+        if (isAutoAccept && maxDistToRestaurant <= 0.0 && maxDistCustomer <= 0.0) {
+            return "MANUAL" to "Auto-accept blocked: set Pickup or Customer distance first"
+        }
+
         return if (isAutoAccept) {
             "ACCEPT" to "All gates passed"
         } else {
