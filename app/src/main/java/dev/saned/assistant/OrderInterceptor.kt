@@ -5022,7 +5022,7 @@ object OrderInterceptor {
                             notifyUser = true
                         )
                         // Lhs1 connection pool refresh (matching SanedAssistant-98 Lhs1.b): evict stale HTTP/2 connections & re-warm active socket!
-                        if (!body.contains("already accepted", ignoreCase = true)) {
+                        if (!errMsg.contains("already accepted", ignoreCase = true)) {
                             refreshConnectionOnHttp400(ctx)
                         }
                         // CRITICAL: Do NOT add to apiConfirmedAcceptIds or close IncomingDispatchActivity on HTTP 400!
