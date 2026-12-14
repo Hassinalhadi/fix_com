@@ -1663,31 +1663,28 @@ object OrderInterceptor {
                               lastObservedCfPop = pop
                               DiagnosticLogger.logStep("EdgeRoute", "Keep-alive gateway.saned.io -> POP -$pop (cfRay=$cfRay, rtt=${warmRtt}ms, vpnActive=$vpnActive, ver=A17_V9)")
                           }
-                          val needRuhProbe = (pinnedSanedEdgeAddrs.isEmpty() || (pop.isNotEmpty() && pop != "RUH"))
+                          // Never disturb an active Riyadh (-RUH) connection! Only probe when POP is NOT RUH.
+                          val needRuhProbe = pop.isNotEmpty() && pop != "RUH"
                           if (needRuhProbe && (nowRt - lastEdgeProbeRt) > 20_000L) {
                               lastEdgeProbeRt = nowRt
-                              val bestIps = probeBestRiyadhEdgeIps("gateway.saned.io", ctx)
-                              if (bestIps.isNotEmpty()) {
-                                  val prevIps = pinnedSanedEdgeAddrs.map { it.hostAddress }
+                              val (bestIps, bestPop) = probeBestRiyadhEdgeIps("gateway.saned.io", ctx)
+                              if (bestIps.isNotEmpty() && (bestPop == "RUH" || bestPop in setOf("JED", "DMM", "KWI", "BAH", "DXB", "MCT"))) {
                                   val nextIps = bestIps.map { it.hostAddress }
                                   pinnedSanedEdgeAddrs = bestIps
-                                  if (pop != "RUH" || prevIps != nextIps) {
-                                      try { httpClient.connectionPool.evictAll() } catch (_: Throwable) {}
-                                      // Immediately warm a fresh IPv4 non-VPN socket on the newly pinned Riyadh IP
-                                      try {
-                                          val reWarmReq = Request.Builder().url("https://gateway.saned.io/").head()
-                                              .header("User-Agent", "okhttp/5.1.0")
-                                              .build()
-                                          val rt0 = System.nanoTime()
-                                          httpClient.newCall(reWarmReq).execute().use { rw ->
-                                              val rwRtt = (System.nanoTime() - rt0) / 1_000_000L
-                                              val rwRay = rw.header("cf-ray") ?: ""
-                                              val rwPop = rwRay.substringAfterLast("-", "").uppercase()
-                                              if (rwPop.isNotEmpty()) lastObservedCfPop = rwPop
-                                              DiagnosticLogger.logStep("EdgeRoute", "Re-pinned IPv4 $nextIps -> POP -$rwPop (rtt=${rwRtt}ms, vpnActive=$vpnActive)")
-                                          }
-                                      } catch (_: Throwable) {}
-                                  }
+                                  try { httpClient.connectionPool.evictAll() } catch (_: Throwable) {}
+                                  try {
+                                      val reWarmReq = Request.Builder().url("https://gateway.saned.io/").head()
+                                          .header("User-Agent", "okhttp/5.1.0")
+                                          .build()
+                                      val rt0 = System.nanoTime()
+                                      httpClient.newCall(reWarmReq).execute().use { rw ->
+                                          val rwRtt = (System.nanoTime() - rt0) / 1_000_000L
+                                          val rwRay = rw.header("cf-ray") ?: ""
+                                          val rwPop = rwRay.substringAfterLast("-", "").uppercase()
+                                          if (rwPop.isNotEmpty()) lastObservedCfPop = rwPop
+                                          DiagnosticLogger.logStep("EdgeRoute", "Re-pinned IPv4 $nextIps -> POP -$rwPop (rtt=${rwRtt}ms, vpnActive=$vpnActive)")
+                                      }
+                                  } catch (_: Throwable) {}
                               }
                           }
                       }
@@ -6366,15 +6363,15 @@ object OrderInterceptor {
         return out.distinctBy { it.hostAddress }
     }
 
-    internal fun probeBestRiyadhEdgeIps(hostname: String, ctx: Context?): List<java.net.InetAddress> {
-        val dohAddrs = resolveSaudiEdgeIpsViaDoh(hostname)
+    internal fun probeBestRiyadhEdgeIps(hostname: String, ctx: Context?): Pair<List<java.net.InetAddress>, String> {
         val sysV4 = try {
             okhttp3.Dns.SYSTEM.lookup(hostname).filterIsInstance<java.net.Inet4Address>()
         } catch (_: Throwable) {
             emptyList()
         }
-        val candidates = (dohAddrs + sysV4).distinctBy { it.hostAddress }.take(6)
-        if (candidates.isEmpty()) return emptyList()
+        val dohAddrs = resolveSaudiEdgeIpsViaDoh(hostname)
+        val candidates = (sysV4 + dohAddrs).distinctBy { it.hostAddress }.take(6)
+        if (candidates.isEmpty()) return Pair(emptyList(), "")
 
         data class ProbeResult(val addr: java.net.InetAddress, val pop: String, val rttMs: Long)
         val results = ArrayList<ProbeResult>()
@@ -6401,7 +6398,7 @@ object OrderInterceptor {
             } catch (_: Throwable) {}
         }
 
-        if (results.isEmpty()) return candidates
+        if (results.isEmpty()) return Pair(candidates, "")
         val ruhFirst = results.sortedWith(
             compareBy<ProbeResult>(
                 { if (it.pop == "RUH") 0 else if (it.pop in setOf("JED", "DMM", "KWI", "BAH", "DXB", "MCT")) 1 else 2 },
@@ -6412,7 +6409,7 @@ object OrderInterceptor {
         val vpnActive = isVpnTransportActive(ctx)
         val hasNonVpn = findUnderlyingNonVpnNetwork(ctx) != null
         DiagnosticLogger.logStep("EdgeRoute", "Probe IPv4 candidates: [$summary] | vpnActive=$vpnActive, nonVpnBypass=$hasNonVpn")
-        return ruhFirst.map { it.addr }
+        return Pair(ruhFirst.map { it.addr }, ruhFirst.first().pop)
     }
 
     internal fun createUnsafeOkHttpClient(): OkHttpClient {
