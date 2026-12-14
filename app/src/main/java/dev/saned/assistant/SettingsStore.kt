@@ -153,9 +153,25 @@ object SettingsStore {
         broadcastSettings(context)
     }
 
-    // Diagnostic Logs disabled
-    fun getDiagLogs(context: Context): String = ""
-    fun clearDiagLogs(context: Context) {}
+    // Diagnostic Logs
+    fun getDiagLogs(context: Context): String {
+        val spLogs = XposedProvider.getDiagLogs(context)
+        if (spLogs.isNotEmpty()) return spLogs
+        return try {
+            val f = File("/data/local/tmp/saned_diag.log")
+            if (f.exists()) f.readText() else ""
+        } catch (_: Throwable) { "" }
+    }
+
+    fun clearDiagLogs(context: Context) {
+        XposedProvider.clearDiagLogs(context)
+        bgSyncExecutor.execute {
+            try {
+                val f = File("/data/local/tmp/saned_diag.log")
+                if (f.exists()) f.writeText("")
+            } catch (_: Throwable) {}
+        }
+    }
 
     // Active Server Polling & Parallel Acceptance (Always ON by default with Interval = 0 and Parallel = 4, hidden from UI)
     fun isActivePolling(context: Context): Boolean = true
