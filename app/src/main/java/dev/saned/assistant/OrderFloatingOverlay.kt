@@ -1517,7 +1517,7 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
         }
 
         val tvFiltersHdr = TextView(activity).apply {
-            text = if (isAr) "🎯 فلاتر السريعة (0 = بلا حد)" else "🎯 Quick Filters (0 = No Limit)"
+            text = if (isAr) "🎯 فلاتر سريعة (حدد المسافة للقبول التلقائي)" else "🎯 Quick Filters (Set Distance for Auto-Accept)"
             textSize = 10.5f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(android.graphics.Color.parseColor("#CBD5E1"))
