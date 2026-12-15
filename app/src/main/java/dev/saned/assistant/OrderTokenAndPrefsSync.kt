@@ -953,6 +953,8 @@ fun OrderInterceptor.readExactJahezEncryptedPrefs(context: Context) {
     val prefFileName = Native.safeH().ifEmpty { "ENCRYPTED_SANED_PREFERENCES" }
     val dataDir = context.applicationInfo?.dataDir ?: context.filesDir?.parentFile?.absolutePath ?: ""
     val encXmlFile = if (dataDir.isNotEmpty()) File(dataDir, "shared_prefs/$prefFileName.xml") else null
+    var tinkConfirmedEmpty = false
+    val encXmlLen: Long = if (encXmlFile?.exists() == true) encXmlFile.length() else -1L
     try {
         val xmlExists = encXmlFile?.exists() == true
         val xmlLen = if (xmlExists) (encXmlFile?.length() ?: 0L) else -1L
@@ -1013,7 +1015,7 @@ fun OrderInterceptor.readExactJahezEncryptedPrefs(context: Context) {
     if (tinkConfirmedEmpty && !hasLiveProcessToken) {
         sanedPrefsConfirmedEmpty = true
         if (cachedAuthToken.isNotEmpty()) {
-            DiagnosticLogger.logWarn("LogoutDiag", "ENCRYPTED_SANED_PREFERENCES empty (xmlLen=$xmlLen) -> clearing stale cachedAuthToken & XposedProvider token")
+            DiagnosticLogger.logWarn("LogoutDiag", "ENCRYPTED_SANED_PREFERENCES empty (xmlLen=$encXmlLen) -> clearing stale cachedAuthToken & XposedProvider token")
             clearPersistedToken()
         }
     }
