@@ -757,6 +757,15 @@ class XposedProvider : ContentProvider() {
             return bundle
         }
 
+        if (method == "clearAuthToken") {
+            try {
+                val prefs = ctx.getSharedPreferences(PREF_GROUP, Context.MODE_PRIVATE)
+                prefs.edit().remove("cached_jahez_auth_token").apply()
+                bundle.putBoolean("ok", true)
+            } catch (_: Throwable) {}
+            return bundle
+        }
+
         if (method == "logOrder" && extras != null) {
             try {
                 val orderJsonStr = extras.getString("order_json")
