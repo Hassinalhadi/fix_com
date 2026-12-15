@@ -3548,6 +3548,16 @@ object OrderInterceptor {
                             stack.contains("saned", ignoreCase = true)
                         ) {
                             DiagnosticLogger.logWarn("LogoutDiag", "SharedPrefs.Editor.clear() on '$prefFileName' | stack=$stack")
+                            if (
+                                !prefFileName.contains("stream", ignoreCase = true) &&
+                                (prefFileName.contains("net.jahez.fleets.SharedPreferences", ignoreCase = true) ||
+                                 prefFileName.contains("SANED_PREFERENCES", ignoreCase = true))
+                            ) {
+                                sanedPrefsConfirmedEmpty = true
+                                hasLiveProcessToken = false
+                                clearPersistedToken()
+                                DiagnosticLogger.logWarn("LogoutDiag", "Session prefs cleared ('$prefFileName') -> cleared cachedAuthToken & XposedProvider token")
+                            }
                         }
                     } catch (_: Throwable) {}
                     return chain.proceed()
@@ -3566,6 +3576,11 @@ object OrderInterceptor {
                             if (mName == "clear" || keyArg.contains("token", ignoreCase = true) || keyArg.contains("auth", ignoreCase = true) || keyArg.contains("session", ignoreCase = true)) {
                                 val stack = Throwable().stackTrace.drop(1).take(12).joinToString(" <- ") { "${it.className}.${it.methodName}:${it.lineNumber}" }
                                 DiagnosticLogger.logWarn("LogoutDiag", "EncryptedPrefs.Editor.$mName(key='$keyArg') | stack=$stack")
+                                if (mName == "clear" || keyArg.equals("token", ignoreCase = true)) {
+                                    sanedPrefsConfirmedEmpty = true
+                                    hasLiveProcessToken = false
+                                    clearPersistedToken()
+                                }
                             }
                         } catch (_: Throwable) {}
                         return chain.proceed()
