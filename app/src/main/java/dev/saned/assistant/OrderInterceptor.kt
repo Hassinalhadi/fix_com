@@ -4872,7 +4872,7 @@ object OrderInterceptor {
                     runSingleStream(0, 0L)
                     DiagnosticLogger.logStep(
                         "HTTP-TRACE",
-                        "START $action #$orderIdNum (ver=A17_V8, mode=A17, orderIdInt=$orderIdInt, sdk=${Build.VERSION.SDK_INT}) | hasRawAppClient=${rawAppCli != null} (${rawAppCli?.javaClass?.name ?: "null"}) | tokLen=${token.length} | cipherLen=${cipherHeader.length} (${cipherHeader.take(10)}...) | ua='$capturedUa' | lang='$langHeader' | cookieLen=${capturedCookie.length} | allCachedHdrKeys=${cachedHeaders.keys}"
+                        "START $action #$orderIdNum (ver=A17_V9, mode=A17, orderIdInt=$orderIdInt, sdk=${Build.VERSION.SDK_INT}) | hasRawAppClient=${rawAppCli != null} (${rawAppCli?.javaClass?.name ?: "null"}) | tokLen=${token.length} | cipherLen=${cipherHeader.length} (${cipherHeader.take(10)}...) | ua='$capturedUa' | lang='$langHeader' | cookieLen=${capturedCookie.length} | allCachedHdrKeys=${cachedHeaders.keys}"
                     )
                 } else {
                     if (isAccept) {
@@ -4885,7 +4885,7 @@ object OrderInterceptor {
                     }
                     DiagnosticLogger.logStep(
                         "HTTP-TRACE",
-                        "START $action #$orderIdNum (ver=A17_V8, mode=A16_4STREAM, orderIdInt=$orderIdInt, sdk=${Build.VERSION.SDK_INT}) | streams=$streamCount | tokLen=${token.length} | cipherLen=${cipherHeader.length}"
+                        "START $action #$orderIdNum (ver=A17_V9, mode=A16_4STREAM, orderIdInt=$orderIdInt, sdk=${Build.VERSION.SDK_INT}) | streams=$streamCount | tokLen=${token.length} | cipherLen=${cipherHeader.length}"
                     )
                     try { doneLatch.await(3200L, TimeUnit.MILLISECONDS) } catch (_: Throwable) {}
                 }
