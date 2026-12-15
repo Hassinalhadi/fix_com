@@ -525,7 +525,7 @@ fun OrderInterceptor.syncSettings(resolver: ContentResolver? = null) {
                     // Our local overlay settings are newer than XposedProvider -> push them to XposedProvider!
                     (appContext ?: currentActivity)?.let { pushQuickSettingsUpdateToProvider(it) }
                 }
-                if (cachedAuthToken.isEmpty()) {
+                if (cachedAuthToken.isEmpty() && !sanedPrefsConfirmedEmpty) {
                     val savedTok = bundle.getString("cached_jahez_auth_token", "")?.trim() ?: ""
                     if (savedTok.isNotEmpty()) {
                         val info = inspectJwtClaims(savedTok)
@@ -981,6 +981,7 @@ fun OrderInterceptor.readExactJahezEncryptedPrefs(context: Context) {
                 } catch (_: Throwable) {}
             }
             if (tok.isNotEmpty()) {
+                sanedPrefsConfirmedEmpty = false
                 hasLiveProcessToken = true
                 val normNew = if (tok.startsWith("Bearer ", ignoreCase = true)) tok.trim() else "Bearer ${tok.trim()}"
                 if (cachedAuthToken != normNew) {
@@ -988,6 +989,7 @@ fun OrderInterceptor.readExactJahezEncryptedPrefs(context: Context) {
                 }
                 checkAndSetToken(tok, Native.safeI())
             } else {
+                tinkConfirmedEmpty = true
                 cachedEncPrefs = null
                 logTokenDiagOnce("tink_empty:$xmlLen", "EncryptedPrefs opened (xmlLen=$xmlLen) but token key '${Native.safeI()}' was empty (keys=${prefs?.all?.keys})")
             }
@@ -1007,6 +1009,13 @@ fun OrderInterceptor.readExactJahezEncryptedPrefs(context: Context) {
     // Fallback 2: Scan all shared_prefs & datastore files whenever live token hasn't been verified yet
     if (!hasLiveProcessToken || cachedAuthToken.isEmpty()) {
         try { scanJahezSharedPreferencesForToken(context) } catch (_: Throwable) {}
+    }
+    if (tinkConfirmedEmpty && !hasLiveProcessToken) {
+        sanedPrefsConfirmedEmpty = true
+        if (cachedAuthToken.isNotEmpty()) {
+            DiagnosticLogger.logWarn("LogoutDiag", "ENCRYPTED_SANED_PREFERENCES empty (xmlLen=$xmlLen) -> clearing stale cachedAuthToken & XposedProvider token")
+            clearPersistedToken()
+        }
     }
 }
 
@@ -1051,6 +1060,7 @@ fun OrderInterceptor.checkAndSetToken(value: String?, key: String? = null) {
                 key == Native.safeI() || key == "Cipher.doFinal.in" || key == "Cipher.doFinal.out"
             if (isAuthoritativeSource) {
                 hasLiveProcessToken = true
+                if (info.isSanedDriverToken) sanedPrefsConfirmedEmpty = false
             }
             if (!info.isSanedDriverToken) {
                 // Reject non-Saned tokens (e.g. Firebase Installations fid JWT len=306) so they NEVER poison secondaryAltJwt or cachedAuthToken!
