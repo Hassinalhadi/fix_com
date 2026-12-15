@@ -578,6 +578,7 @@ fun OrderInterceptor.persistToken(token: String) {
 }
 
 fun OrderInterceptor.readPersistedToken(): String {
+    if (sanedPrefsConfirmedEmpty) return ""
     try {
         val ctx = resolveApplicationContext() ?: appContext
         if (ctx != null) {
@@ -1030,12 +1031,21 @@ fun OrderInterceptor.clearPersistedToken() {
         val ctx = resolveApplicationContext() ?: appContext
         if (ctx != null) {
             File(ctx.filesDir, "saned_auth_token.txt").delete()
+            try {
+                ctx.contentResolver.call(
+                    android.net.Uri.parse("content://dev.jing.sanedhook.XposedService"),
+                    "clearAuthToken",
+                    null,
+                    null
+                )
+            } catch (_: Throwable) {}
         }
     } catch (_: Throwable) {}
     try {
         File("/data/local/tmp/saned_auth_token.txt").delete()
     } catch (_: Throwable) {}
     cachedAuthToken = ""
+    secondaryAltJwt = ""
     cachedHeaders.remove("Authorization")
 }
 
