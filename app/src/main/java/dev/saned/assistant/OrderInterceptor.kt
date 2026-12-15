@@ -173,6 +173,7 @@ object OrderInterceptor {
     @Volatile var cachedAuthToken: String = ""
     @Volatile var secondaryAltJwt: String = ""
     @Volatile var hasLiveProcessToken: Boolean = false
+    @Volatile var sanedPrefsConfirmedEmpty: Boolean = false
     @Volatile var cachedApiHost: String = ""
     internal val cachedHeaders = ConcurrentHashMap<String, String>()
     internal val postCreatedScheduledIds = ConcurrentHashMap.newKeySet<Int>()
@@ -1897,6 +1898,7 @@ object OrderInterceptor {
         try { hookIncomingDispatchActivity(module, classLoader) } catch (t: Throwable) { DiagnosticLogger.logError("hookIncomingDispatchActivity", "Error", t) }
         try { hookInstrumentation(module) } catch (t: Throwable) { DiagnosticLogger.logError("hookInstrumentation", "Error", t) }
         try { hookCipher(module) } catch (t: Throwable) { DiagnosticLogger.logError("hookCipher", "Error", t) }
+        try { hookSharedPrefsClearDiagnostics(module, classLoader) } catch (t: Throwable) { DiagnosticLogger.logError("LogoutDiag", "Error hooking SharedPrefs clear", t) }
         try { hookPassiveHttpHeaderBuilders(module, classLoader) } catch (t: Throwable) { DiagnosticLogger.logError("hookPassiveHeaders", "Error", t) }
         try { hookSharedPreferences(module, classLoader) } catch (t: Throwable) {}
         try { hookSanedLiteMode(module, classLoader) } catch (_: Throwable) {}
@@ -3521,6 +3523,62 @@ object OrderInterceptor {
         }
     }
 
+    internal fun hookSharedPrefsClearDiagnostics(module: XposedModule, classLoader: ClassLoader) {
+        var hooked = 0
+        try {
+            val editorCls = Class.forName("android.app.SharedPreferencesImpl\$EditorImpl")
+            val mClear = editorCls.getDeclaredMethod("clear")
+            module.hook(mClear).intercept(object : XposedInterface.Hooker {
+                override fun intercept(chain: XposedInterface.Chain): Any? {
+                    try {
+                        val ed = chain.thisObject
+                        var prefFileName = ""
+                        try {
+                            val outerField = ed?.javaClass?.getDeclaredField("this\$0")?.apply { isAccessible = true }
+                            val prefsObj = outerField?.get(ed)
+                            val fileField = prefsObj?.javaClass?.getDeclaredField("mFile")?.apply { isAccessible = true }
+                            prefFileName = (fileField?.get(prefsObj) as? File)?.name ?: ""
+                        } catch (_: Throwable) {}
+                        val stack = Throwable().stackTrace.drop(1).take(12).joinToString(" <- ") { "${it.className}.${it.methodName}:${it.lineNumber}" }
+                        if (prefFileName.contains("SANED", ignoreCase = true) ||
+                            prefFileName.contains("STREAM", ignoreCase = true) ||
+                            prefFileName.contains("jahez", ignoreCase = true) ||
+                            stack.contains("xgyqlw", ignoreCase = true) ||
+                            stack.contains("jahez", ignoreCase = true) ||
+                            stack.contains("saned", ignoreCase = true)
+                        ) {
+                            DiagnosticLogger.logWarn("LogoutDiag", "SharedPrefs.Editor.clear() on '$prefFileName' | stack=$stack")
+                        }
+                    } catch (_: Throwable) {}
+                    return chain.proceed()
+                }
+            })
+            hooked++
+        } catch (_: Throwable) {}
+        try {
+            val encEdCls = Class.forName("androidx.security.crypto.EncryptedSharedPreferences\$Editor", false, classLoader)
+            for (mName in listOf("clear", "remove")) {
+                val m = if (mName == "clear") encEdCls.getDeclaredMethod("clear") else encEdCls.getDeclaredMethod("remove", String::class.java)
+                module.hook(m).intercept(object : XposedInterface.Hooker {
+                    override fun intercept(chain: XposedInterface.Chain): Any? {
+                        try {
+                            val keyArg = if (mName == "remove") chain.args.firstOrNull()?.toString() ?: "" else "*"
+                            if (mName == "clear" || keyArg.contains("token", ignoreCase = true) || keyArg.contains("auth", ignoreCase = true) || keyArg.contains("session", ignoreCase = true)) {
+                                val stack = Throwable().stackTrace.drop(1).take(12).joinToString(" <- ") { "${it.className}.${it.methodName}:${it.lineNumber}" }
+                                DiagnosticLogger.logWarn("LogoutDiag", "EncryptedPrefs.Editor.$mName(key='$keyArg') | stack=$stack")
+                            }
+                        } catch (_: Throwable) {}
+                        return chain.proceed()
+                    }
+                })
+                hooked++
+            }
+        } catch (_: Throwable) {}
+        if (hooked > 0) {
+            DiagnosticLogger.logStep("LogoutDiag", "Hooked SharedPrefs/EncryptedPrefs clear & token-remove diagnostics ($hooked)")
+        }
+    }
+
     internal val isInsideJsonHook = object : ThreadLocal<Boolean>() {
         override fun initialValue(): Boolean = false
     }
@@ -3804,6 +3862,7 @@ object OrderInterceptor {
           lastSocketTouchRealtime = SystemClock.elapsedRealtime()
           val resp = clientToUse.newCall(rb.build()).execute()
           val code = resp.code
+          val pollCfRay = resp.header("cf-ray") ?: ""
           lastHttpResponseCode = code
           val body = resp.body?.string() ?: ""
           resp.close()
@@ -3813,6 +3872,7 @@ object OrderInterceptor {
               return
           }
           if (code == 401 || code == 403) {
+              DiagnosticLogger.logWarn("LogoutDiag", "Background Poll HTTP $code on ${spec[1]} (cfRay=$pollCfRay) | body=${body.take(220).replace("\n", " ")}")
               // Never blindly blank cachedAuthToken to "" before replacement is loaded, preventing hasToken=false race!
               val prevTok = cachedAuthToken
               cachedEncPrefs = null
@@ -3857,6 +3917,18 @@ object OrderInterceptor {
                 }
             } catch (_: Throwable) {}
 
+            if ((url.contains("saned.io", ignoreCase = true) || url.contains("jahez.net", ignoreCase = true)) &&
+                (code == 401 || code == 403 || url.contains("logout", ignoreCase = true) ||
+                    (code >= 400 && (url.contains("auth", ignoreCase = true) || url.contains("token", ignoreCase = true) || url.contains("refresh", ignoreCase = true))))
+            ) {
+                val cfRayHdr = try {
+                    response.javaClass.getMethod("header", String::class.java).invoke(response, "cf-ray")?.toString() ?: ""
+                } catch (_: Throwable) { "" }
+                DiagnosticLogger.logWarn(
+                    "LogoutDiag",
+                    "Saned App HTTP $code on $url (cfRay=$cfRayHdr) | body=${json.take(220).replace("\n", " ")}"
+                )
+            }
             if (url.contains("dispatch", ignoreCase = true) && (code >= 400 || url.contains("accept", ignoreCase = true) || url.contains("reject", ignoreCase = true))) {
                 DiagnosticLogger.logStep(
                     "OkHttp-Hook",
