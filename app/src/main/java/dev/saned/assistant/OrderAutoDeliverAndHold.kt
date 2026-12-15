@@ -163,7 +163,8 @@ internal data class UiNodeItem(
     val isChecked: Boolean,
     val viewRef: android.view.View? = null,
     val providerRef: android.view.accessibility.AccessibilityNodeProvider? = null,
-    val virtualId: Int = -1
+    val virtualId: Int = -1,
+    val isEnabled: Boolean = true
 )
 
 internal fun OrderInterceptor.collectUiNodes(rootView: android.view.View): List<UiNodeItem> {
@@ -194,7 +195,7 @@ internal fun OrderInterceptor.collectUiNodes(rootView: android.view.View): List<
                 val checkable = v is android.widget.Checkable
                 val checked = if (v is android.widget.Checkable) v.isChecked else false
                 if (combined.isNotEmpty() || checkable) {
-                    out.add(UiNodeItem(combined, android.graphics.Rect(loc[0], loc[1], loc[0] + w, loc[1] + h), checkable, checked, v, null, -1))
+                    out.add(UiNodeItem(combined, android.graphics.Rect(loc[0], loc[1], loc[0] + w, loc[1] + h), checkable, checked, v, null, -1, v.isEnabled))
                 }
             }
         } catch (_: Throwable) {}
@@ -215,7 +216,7 @@ internal fun OrderInterceptor.collectUiNodes(rootView: android.view.View): List<
                     val r = android.graphics.Rect()
                     node.getBoundsInScreen(r)
                     if ((t.isNotEmpty() || node.isCheckable) && r.width() > 0 && r.height() > 0) {
-                        out.add(UiNodeItem(t, r, node.isCheckable, node.isChecked, null, provider, vid))
+                        out.add(UiNodeItem(t, r, node.isCheckable, node.isChecked, null, provider, vid, node.isEnabled))
                         addedVirtual++
                     }
                     if (mGetChildId != null) {
@@ -244,7 +245,7 @@ internal fun OrderInterceptor.collectUiNodes(rootView: android.view.View): List<
                                 val r = android.graphics.Rect()
                                 fn.getBoundsInScreen(r)
                                 if (r.width() > 0 && r.height() > 0) {
-                                    out.add(UiNodeItem(t.ifEmpty { kw }, r, fn.isCheckable, fn.isChecked, null, provider, -1))
+                                    out.add(UiNodeItem(t.ifEmpty { kw }, r, fn.isCheckable, fn.isChecked, null, provider, -1, fn.isEnabled))
                                 }
                             }
                         }
@@ -283,11 +284,13 @@ internal fun OrderInterceptor.autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVi
 
             // Find Confirm Delivery node on-screen (works for both Android Views and Jetpack Compose)
             var confirmRect: android.graphics.Rect? = null
+            var confirmNode: UiNodeItem? = null
             for (n in uiNodes) {
                 if (n.text.contains("Confirm Delivery", true) || n.text.contains("تأكيد التسليم", true)) {
                     val r = n.rect
                     if (r.top > (screenH * 0.45f).toInt() && r.bottom <= (screenH + 40).toInt() && r.width() > 50) {
                         confirmRect = r
+                        confirmNode = n
                         break
                     }
                 }
@@ -365,8 +368,11 @@ internal fun OrderInterceptor.autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVi
             if (activeHoldOrderId.isNotEmpty()) autoDropOffTriggeredForHoldId = activeHoldOrderId
             DiagnosticLogger.logWarn("AutoDeliver", "DropOff detected! nodes=${uiNodes.size}, confirmRect=$confirmRect")
 
-            // 1. Find & tick CheckBox (any unchecked checkable node, or tap checkbox column on "Received" row)
-            var ticked = false
+            // 1. Check if already checked (or Confirm Delivery already enabled) so we NEVER toggle it OFF!
+            val alreadyChecked = uiNodes.any {
+                it.isCheckable && it.isChecked && it.rect.top > 100 && it.rect.bottom < confirmRect.top && it.rect.width() > 0
+            }
+            var ticked = alreadyChecked
             for (n in uiNodes) {
                 if (n.isCheckable && !n.isChecked) {
                     val r = n.rect
@@ -386,7 +392,7 @@ internal fun OrderInterceptor.autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVi
                     }
                 }
             }
-            if (!ticked) {
+            if (!ticked && confirmNode?.isEnabled != true) {
                 for (n in uiNodes) {
                     if (n.text.contains("Received", true) || n.text.contains("مستلم", true)) {
                         val r = n.rect
