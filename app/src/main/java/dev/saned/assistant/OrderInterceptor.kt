@@ -3639,8 +3639,8 @@ object OrderInterceptor {
     private fun sanitizeDiagText(raw: String, maxLen: Int = 220): String {
         if (raw.isEmpty()) return ""
         return raw
-            .replace(Regex("Bearer\s+[A-Za-z0-9._-]+", RegexOption.IGNORE_CASE), "Bearer <redacted>")
-            .replace(Regex("eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*"), "<jwt>")
+            .replace(Regex("Bearer\\s+[A-Za-z0-9._-]+", RegexOption.IGNORE_CASE), "Bearer <redacted>")
+            .replace(Regex("eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]*"), "<jwt>")
             .replace("\n", " ")
             .replace("\r", "")
             .take(maxLen)
