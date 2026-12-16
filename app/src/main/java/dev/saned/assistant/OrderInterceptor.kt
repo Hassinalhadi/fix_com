@@ -2373,47 +2373,117 @@ object OrderInterceptor {
      * Hooks SanedFCMNotificationHandler (Native.d()), extracts order fields via Ldy1 (Native.l()),
      * and suppresses chain.proceed() (returns null) when an order is auto-rejected (not dry-run).
      */
+    private fun hookFcmClassInternal(module: XposedModule, fmsClass: Class<*>): Pair<Int, Int> {
+        var remoteMsgCount = 0
+        var intentCount = 0
+        for (m in fmsClass.declaredMethods) {
+            if (m.parameterCount != 1 || java.lang.reflect.Modifier.isStatic(m.modifiers)) continue
+            val paramCls = m.parameterTypes[0]
+            if (paramCls == android.content.Intent::class.java) {
+                try {
+                    module.hook(m).intercept(object : XposedInterface.Hooker {
+                        override fun intercept(chain: XposedInterface.Chain): Any? {
+                            var decisionAction = ""
+                            try {
+                                val thisObj = chain.thisObject
+                                if (thisObj != null) {
+                                    val subCls = thisObj.javaClass
+                                    if (subCls !== fmsClass && hookedFcmClasses.add(subCls.name)) {
+                                        val (rm, ic) = hookFcmClassInternal(module, subCls)
+                                        if (rm + ic > 0) {
+                                            DiagnosticLogger.logStep("OrderInterceptor", "Dynamically hooked FCM subclass ${subCls.name} (remoteMsg=$rm, intent=$ic)")
+                                        }
+                                    }
+                                    if (thisObj is Context) initAppContext(thisObj.applicationContext)
+                                }
+                                val intent = chain.args.getOrNull(0) as? android.content.Intent
+                                val extras = intent?.extras
+                                if (extras != null && !extras.isEmpty) {
+                                    val dataMap = HashMap<String, String>(extras.size())
+                                    for (k in extras.keySet()) {
+                                        val v = extras.get(k) ?: continue
+                                        dataMap[k] = v.toString()
+                                    }
+                                    val reqKey = CACHED_FCM_KEYS.firstOrNull() ?: "requestId"
+                                    if (dataMap.containsKey(reqKey) ||
+                                        dataMap.containsKey("dispatchPickupLat") ||
+                                        dataMap.containsKey("dispatchId")
+                                    ) {
+                                        decisionAction = processFcmMapWithLs90(dataMap)
+                                    }
+                                }
+                            } catch (t: Throwable) {
+                                DiagnosticLogger.logError("FCM", "Error in FCM Intent hook", t)
+                            }
+                            if (decisionAction == "REJECT" && !isDryRun) return null
+                            return chain.proceed()
+                        }
+                    })
+                    intentCount++
+                } catch (_: Throwable) {}
+                continue
+            }
+            val hasMapGetter = paramCls.methods.any { it.parameterCount == 0 && Map::class.java.isAssignableFrom(it.returnType) }
+            if (!hasMapGetter) continue
+            try {
+                module.hook(m).intercept(object : XposedInterface.Hooker {
+                    override fun intercept(chain: XposedInterface.Chain): Any? {
+                        var decisionAction = ""
+                        try {
+                            val svc = chain.thisObject as? Context
+                            if (svc != null) initAppContext(svc.applicationContext)
+                            val remoteMessage = chain.args.getOrNull(0)
+                            if (remoteMessage != null) {
+                                val getDataMethod = cachedRemoteMsgGetDataMethod ?: remoteMessage.javaClass.methods.firstOrNull {
+                                    it.parameterCount == 0 && Map::class.java.isAssignableFrom(it.returnType)
+                                }?.also { cachedRemoteMsgGetDataMethod = it }
+                                val dataMap = getDataMethod?.invoke(remoteMessage) as? Map<*, *>
+                                if (dataMap != null && dataMap.isNotEmpty()) {
+                                    decisionAction = processFcmMapWithLs90(dataMap)
+                                }
+                            }
+                        } catch (t: Throwable) {
+                            DiagnosticLogger.logError("FCM", "Error in FCM hook", t)
+                        }
+                        if (decisionAction == "REJECT" && !isDryRun) return null
+                        return chain.proceed()
+                    }
+                })
+                remoteMsgCount++
+            } catch (_: Throwable) {}
+        }
+        return remoteMsgCount to intentCount
+    }
+
     internal fun hookFirebase(module: XposedModule, classLoader: ClassLoader) {
-        val clsName = Native.safeD()
-        if (clsName.isEmpty() || !hookedFcmClasses.add(clsName)) return
-        try {
-  val fmsClass = classLoader.loadClass(clsName)
-  var fcmCount = 0
-  for (m in fmsClass.declaredMethods) {
-      if (m.parameterCount == 1 && !java.lang.reflect.Modifier.isStatic(m.modifiers)) {
-          val paramCls = m.parameterTypes[0]
-          val hasMapGetter = paramCls.methods.any { it.parameterCount == 0 && Map::class.java.isAssignableFrom(it.returnType) }
-          if (!hasMapGetter) continue
-          module.hook(m).intercept(object : XposedInterface.Hooker {
-              override fun intercept(chain: XposedInterface.Chain): Any? {
-                  var decisionAction = ""
-                  try {
-                      val svc = chain.thisObject as? Context
-                      if (svc != null) initAppContext(svc.applicationContext)
-                      val remoteMessage = chain.args.getOrNull(0)
-                      if (remoteMessage != null) {
-                          val getDataMethod = cachedRemoteMsgGetDataMethod ?: remoteMessage.javaClass.methods.firstOrNull {
-                              it.parameterCount == 0 && Map::class.java.isAssignableFrom(it.returnType)
-                          }?.also { cachedRemoteMsgGetDataMethod = it }
-                          val dataMap = getDataMethod?.invoke(remoteMessage) as? Map<*, *>
-                          if (dataMap != null && dataMap.isNotEmpty()) {
-                              decisionAction = processFcmMapWithLs90(dataMap)
-                          }
-                      }
-                  } catch (t: Throwable) {
-                      DiagnosticLogger.logError("FCM", "Error in FCM hook", t)
-                  }
-                  if (decisionAction == "REJECT" && !isDryRun) return null
-                  return chain.proceed()
-              }
-          })
-          fcmCount++
-      }
-  }
-  DiagnosticLogger.logStep("OrderInterceptor", "Hooked $clsName ($fcmCount methods)")
-        } catch (t: Throwable) {
-  hookedFcmClasses.remove(clsName)
-  DiagnosticLogger.logError("hookFirebase", "Failed hooking $clsName", t)
+        val candidates = LinkedHashSet<String>()
+        val nativeCls = Native.safeD()
+        if (nativeCls.isNotEmpty()) candidates.add(nativeCls)
+        candidates.add("com.google.firebase.messaging.FirebaseMessagingService")
+        candidates.add("com.google.firebase.messaging.EnhancedIntentService")
+        candidates.add("net.saned.core.SanedFCMNotificationHandler")
+
+        var totalHooks = 0
+        for (clsName in candidates) {
+            if (!hookedFcmClasses.add(clsName)) continue
+            try {
+                val fmsClass = Class.forName(clsName, false, classLoader)
+                val (rmCount, intentCount) = hookFcmClassInternal(module, fmsClass)
+                if (rmCount + intentCount > 0) {
+                    totalHooks += rmCount + intentCount
+                    DiagnosticLogger.logStep("OrderInterceptor", "Hooked FCM $clsName (remoteMsg=$rmCount, intent=$intentCount)")
+                } else {
+                    hookedFcmClasses.remove(clsName)
+                }
+            } catch (_: ClassNotFoundException) {
+                hookedFcmClasses.remove(clsName)
+            } catch (t: Throwable) {
+                hookedFcmClasses.remove(clsName)
+                DiagnosticLogger.logError("hookFirebase", "Failed hooking $clsName", t)
+            }
+        }
+        if (totalHooks == 0) {
+            DiagnosticLogger.logWarn("OrderInterceptor", "No FCM classes hooked (candidates=$candidates)")
         }
     }
 
