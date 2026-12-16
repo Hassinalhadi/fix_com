@@ -1898,7 +1898,9 @@ object OrderInterceptor {
         try { hookIncomingDispatchActivity(module, classLoader) } catch (t: Throwable) { DiagnosticLogger.logError("hookIncomingDispatchActivity", "Error", t) }
         try { hookInstrumentation(module) } catch (t: Throwable) { DiagnosticLogger.logError("hookInstrumentation", "Error", t) }
         try { hookCipher(module) } catch (t: Throwable) { DiagnosticLogger.logError("hookCipher", "Error", t) }
+        try { hookOkHttp(module, classLoader) } catch (t: Throwable) { DiagnosticLogger.logError("hookOkHttp", "Error", t) }
         try { hookSharedPrefsClearDiagnostics(module, classLoader) } catch (t: Throwable) { DiagnosticLogger.logError("LogoutDiag", "Error hooking SharedPrefs clear", t) }
+        try { hookLogoutNetworkDiagnostics(module, classLoader) } catch (t: Throwable) { DiagnosticLogger.logError("LogoutDiag", "Error hooking logout network diagnostics", t) }
         try { hookPassiveHttpHeaderBuilders(module, classLoader) } catch (t: Throwable) { DiagnosticLogger.logError("hookPassiveHeaders", "Error", t) }
         try { hookSharedPreferences(module, classLoader) } catch (t: Throwable) {}
         try { hookSanedLiteMode(module, classLoader) } catch (_: Throwable) {}
@@ -3547,7 +3549,9 @@ object OrderInterceptor {
                             stack.contains("jahez", ignoreCase = true) ||
                             stack.contains("saned", ignoreCase = true)
                         ) {
-                            DiagnosticLogger.logWarn("LogoutDiag", "SharedPrefs.Editor.clear() on '$prefFileName' | stack=$stack")
+                            val triggerCtx = logoutCoroutineContext.get()
+                            val ctxSuffix = if (!triggerCtx.isNullOrEmpty()) " | trigger=$triggerCtx" else ""
+                            DiagnosticLogger.logWarn("LogoutDiag", "SharedPrefs.Editor.clear() on '$prefFileName'$ctxSuffix | stack=$stack")
                             if (
                                 !prefFileName.contains("stream", ignoreCase = true) &&
                                 (prefFileName.contains("net.jahez.fleets.SharedPreferences", ignoreCase = true) ||
@@ -3557,6 +3561,42 @@ object OrderInterceptor {
                                 hasLiveProcessToken = false
                                 clearPersistedToken()
                                 DiagnosticLogger.logWarn("LogoutDiag", "Session prefs cleared ('$prefFileName') -> cleared cachedAuthToken & XposedProvider token")
+                            }
+                        }
+                    } catch (_: Throwable) {}
+                    return chain.proceed()
+                }
+            })
+            hooked++
+        } catch (_: Throwable) {}
+        try {
+            val editorCls = Class.forName("android.app.SharedPreferencesImpl\$EditorImpl")
+            val mRemove = editorCls.getDeclaredMethod("remove", String::class.java)
+            module.hook(mRemove).intercept(object : XposedInterface.Hooker {
+                override fun intercept(chain: XposedInterface.Chain): Any? {
+                    try {
+                        val keyArg = chain.args.firstOrNull()?.toString() ?: ""
+                        if (keyArg.contains("token", ignoreCase = true) ||
+                            keyArg.contains("refresh", ignoreCase = true) ||
+                            keyArg.contains("auth", ignoreCase = true) ||
+                            keyArg.contains("session", ignoreCase = true)
+                        ) {
+                            val ed = chain.thisObject
+                            var prefFileName = ""
+                            try {
+                                val outerField = ed?.javaClass?.getDeclaredField("this\$0")?.apply { isAccessible = true }
+                                val prefsObj = outerField?.get(ed)
+                                val fileField = prefsObj?.javaClass?.getDeclaredField("mFile")?.apply { isAccessible = true }
+                                prefFileName = (fileField?.get(prefsObj) as? File)?.name ?: ""
+                            } catch (_: Throwable) {}
+                            if (!prefFileName.contains("stream", ignoreCase = true) &&
+                                (prefFileName.contains("SANED", ignoreCase = true) ||
+                                 prefFileName.contains("jahez", ignoreCase = true))
+                            ) {
+                                val stack = Throwable().stackTrace.drop(1).take(10).joinToString(" <- ") { "${it.className}.${it.methodName}:${it.lineNumber}" }
+                                val triggerCtx = logoutCoroutineContext.get()
+                                val ctxSuffix = if (!triggerCtx.isNullOrEmpty()) " | trigger=$triggerCtx" else ""
+                                DiagnosticLogger.logWarn("LogoutDiag", "SharedPrefs.Editor.remove(key='$keyArg') on '$prefFileName'$ctxSuffix | stack=$stack")
                             }
                         }
                     } catch (_: Throwable) {}
@@ -3592,6 +3632,135 @@ object OrderInterceptor {
         if (hooked > 0) {
             DiagnosticLogger.logStep("LogoutDiag", "Hooked SharedPrefs/EncryptedPrefs clear & token-remove diagnostics ($hooked)")
         }
+    }
+
+    internal val logoutCoroutineContext = ThreadLocal<String?>()
+
+    private fun sanitizeDiagText(raw: String, maxLen: Int = 220): String {
+        if (raw.isEmpty()) return ""
+        return raw
+            .replace(Regex("Bearer\s+[A-Za-z0-9._-]+", RegexOption.IGNORE_CASE), "Bearer <redacted>")
+            .replace(Regex("eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*"), "<jwt>")
+            .replace("\n", " ")
+            .replace("\r", "")
+            .take(maxLen)
+    }
+
+    private fun describeCoroutineArgAndFields(contObj: Any?, arg0: Any?): String {
+        val parts = ArrayList<String>()
+        if (arg0 != null && arg0 !== Unit) {
+            val clsName = arg0.javaClass.name
+            val rawStr = try { arg0.toString() } catch (_: Throwable) { "" }
+            val extra = if (arg0 is Throwable) {
+                val causeStr = arg0.cause?.let { "${it.javaClass.simpleName}:${it.message}" } ?: ""
+                "err=${arg0.javaClass.name}:${arg0.message ?: ""} cause=$causeStr"
+            } else {
+                "arg=$clsName(${sanitizeDiagText(rawStr, 140)})"
+            }
+            parts.add(extra)
+        }
+        if (contObj != null) {
+            try {
+                for (f in contObj.javaClass.declaredFields) {
+                    if (f.name == "label" || f.name.startsWith("L\$")) {
+                        f.isAccessible = true
+                        val v = f.get(contObj) ?: continue
+                        val s = sanitizeDiagText(v.toString(), 80)
+                        if (s.isNotEmpty()) parts.add("${f.name}=${v.javaClass.simpleName}($s)")
+                    }
+                }
+            } catch (_: Throwable) {}
+        }
+        return parts.joinToString("; ")
+    }
+
+    internal fun hookLogoutNetworkDiagnostics(module: XposedModule, classLoader: ClassLoader) {
+        var hooked = 0
+
+        // 1. Hook HttpURLConnection.getResponseCode() for non-OkHttp calls
+        try {
+            val hucCls = Class.forName("java.net.HttpURLConnection")
+            val mCode = hucCls.getDeclaredMethod("getResponseCode")
+            module.hook(mCode).intercept(object : XposedInterface.Hooker {
+                override fun intercept(chain: XposedInterface.Chain): Any? {
+                    val res = chain.proceed()
+                    try {
+                        val code = res as? Int ?: return res
+                        val conn = chain.thisObject as? java.net.HttpURLConnection ?: return res
+                        val urlStr = conn.url?.toString() ?: ""
+                        if ((urlStr.contains("saned.io", ignoreCase = true) || urlStr.contains("jahez.net", ignoreCase = true)) &&
+                            (code >= 400 || urlStr.contains("logout", ignoreCase = true) || urlStr.contains("auth", ignoreCase = true) || urlStr.contains("refresh", ignoreCase = true))
+                        ) {
+                            val respMsg = try { sanitizeDiagText(conn.responseMessage ?: "", 120) } catch (_: Throwable) { "" }
+                            DiagnosticLogger.logWarn("LogoutDiag", "HttpURLConnection HTTP $code ($respMsg) on $urlStr")
+                        }
+                    } catch (_: Throwable) {}
+                    return res
+                }
+            })
+            hooked++
+        } catch (_: Throwable) {}
+
+        // 2. Hook Retrofit HttpException if unobfuscated
+        try {
+            val httpExCls = Class.forName("retrofit2.HttpException", false, classLoader)
+            for (ctor in httpExCls.declaredConstructors) {
+                if (ctor.parameterTypes.size == 1) {
+                    module.hook(ctor).intercept(object : XposedInterface.Hooker {
+                        override fun intercept(chain: XposedInterface.Chain): Any? {
+                            val res = chain.proceed()
+                            try {
+                                val resp = chain.args.firstOrNull()
+                                if (resp != null) {
+                                    val code = try { resp.javaClass.getMethod("code").invoke(resp) as? Int } catch (_: Throwable) { null }
+                                    val msg = try { resp.javaClass.getMethod("message").invoke(resp)?.toString() ?: "" } catch (_: Throwable) { "" }
+                                    val rawResp = try { resp.javaClass.getMethod("raw").invoke(resp) } catch (_: Throwable) { null }
+                                    val req = try { rawResp?.javaClass?.getMethod("request")?.invoke(rawResp) } catch (_: Throwable) { null }
+                                    val url = try { req?.javaClass?.getMethod("url")?.invoke(req)?.toString() ?: "" } catch (_: Throwable) { "" }
+                                    DiagnosticLogger.logWarn("LogoutDiag", "Retrofit HttpException code=$code msg='${sanitizeDiagText(msg, 80)}' url=$url")
+                                }
+                            } catch (_: Throwable) {}
+                            return res
+                        }
+                    })
+                    hooked++
+                }
+            }
+        } catch (_: Throwable) {}
+
+        // 3. Hook known logout-clear coroutine entrypoints (hhf$a for v40110, xa1$a for v40104)
+        val coroutineTargets = listOf(
+            "hhf\$a" to "invokeSuspend",
+            "xa1\$a" to "r"
+        )
+        for ((clsName, methodName) in coroutineTargets) {
+            try {
+                val cls = Class.forName(clsName, false, classLoader)
+                for (m in cls.declaredMethods) {
+                    if (m.name == methodName && m.parameterTypes.size == 1) {
+                        module.hook(m).intercept(object : XposedInterface.Hooker {
+                            override fun intercept(chain: XposedInterface.Chain): Any? {
+                                val prev = logoutCoroutineContext.get()
+                                val desc = try {
+                                    describeCoroutineArgAndFields(chain.thisObject, chain.args.firstOrNull())
+                                } catch (_: Throwable) { "" }
+                                if (desc.isNotEmpty()) {
+                                    logoutCoroutineContext.set("$clsName.$methodName -> $desc")
+                                }
+                                return try {
+                                    chain.proceed()
+                                } finally {
+                                    logoutCoroutineContext.set(prev)
+                                }
+                            }
+                        })
+                        hooked++
+                    }
+                }
+            } catch (_: Throwable) {}
+        }
+
+        DiagnosticLogger.logStep("LogoutDiag", "Hooked logout network & coroutine diagnostics ($hooked)")
     }
 
     internal val isInsideJsonHook = object : ThreadLocal<Boolean>() {
