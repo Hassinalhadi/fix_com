@@ -1669,7 +1669,8 @@ object OrderInterceptor {
                           if (needRuhProbe && (nowRt - lastEdgeProbeRt) > 20_000L) {
                               lastEdgeProbeRt = nowRt
                               val (bestIps, bestPop) = probeBestRiyadhEdgeIps("gateway.saned.io", ctx)
-                              if (bestIps.isNotEmpty() && (bestPop == "RUH" || bestPop in setOf("JED", "DMM", "KWI", "BAH", "DXB", "MCT"))) {
+                              val gulfPops = setOf("RUH", "JED", "DMM", "KWI", "BAH", "DXB", "MCT")
+                              if (bestIps.isNotEmpty() && bestPop in gulfPops) {
                                   val nextIps = bestIps.map { it.hostAddress }
                                   pinnedSanedEdgeAddrs = bestIps
                                   try { httpClient.connectionPool.evictAll() } catch (_: Throwable) {}
@@ -2373,6 +2374,29 @@ object OrderInterceptor {
      * Hooks SanedFCMNotificationHandler (Native.d()), extracts order fields via Ldy1 (Native.l()),
      * and suppresses chain.proceed() (returns null) when an order is auto-rejected (not dry-run).
      */
+    internal val recentFcmHandledRt = ConcurrentHashMap<String, Long>()
+
+    private fun shouldProcessFcmOnce(dataMap: Map<*, *>): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        val msgId = (dataMap["google.message_id"] as? String)?.trim().orEmpty()
+        val reqKey = CACHED_FCM_KEYS.firstOrNull() ?: "requestId"
+        val reqId = (dataMap[reqKey] as? String)?.trim().orEmpty()
+        val dedupeKey = when {
+            msgId.isNotEmpty() -> "m:$msgId"
+            reqId.isNotEmpty() -> "r:$reqId"
+            else -> return true
+        }
+        val prev = recentFcmHandledRt.put(dedupeKey, now)
+        if (recentFcmHandledRt.size > 128) {
+            val cutoff = now - 15_000L
+            val it = recentFcmHandledRt.entries.iterator()
+            while (it.hasNext()) {
+                if (it.next().value < cutoff) it.remove()
+            }
+        }
+        return prev == null || (now - prev) > 5_000L
+    }
+
     private fun hookFcmClassInternal(module: XposedModule, fmsClass: Class<*>): Pair<Int, Int> {
         var remoteMsgCount = 0
         var intentCount = 0
@@ -2405,9 +2429,10 @@ object OrderInterceptor {
                                         dataMap[k] = v.toString()
                                     }
                                     val reqKey = CACHED_FCM_KEYS.firstOrNull() ?: "requestId"
-                                    if (dataMap.containsKey(reqKey) ||
+                                    if ((dataMap.containsKey(reqKey) ||
                                         dataMap.containsKey("dispatchPickupLat") ||
-                                        dataMap.containsKey("dispatchId")
+                                        dataMap.containsKey("dispatchId")) &&
+                                        shouldProcessFcmOnce(dataMap)
                                     ) {
                                         decisionAction = processFcmMapWithLs90(dataMap)
                                     }
@@ -2438,7 +2463,7 @@ object OrderInterceptor {
                                     it.parameterCount == 0 && Map::class.java.isAssignableFrom(it.returnType)
                                 }?.also { cachedRemoteMsgGetDataMethod = it }
                                 val dataMap = getDataMethod?.invoke(remoteMessage) as? Map<*, *>
-                                if (dataMap != null && dataMap.isNotEmpty()) {
+                                if (dataMap != null && dataMap.isNotEmpty() && shouldProcessFcmOnce(dataMap)) {
                                     decisionAction = processFcmMapWithLs90(dataMap)
                                 }
                             }
@@ -3771,7 +3796,7 @@ object OrderInterceptor {
             hooked++
         } catch (_: Throwable) {}
 
-        // 2. Hook Retrofit HttpException if unobfuscated
+        // 2. Hook Retrofit HttpException with R8-safe reflection on fields & nested raw Response
         try {
             val httpExCls = Class.forName("retrofit2.HttpException", false, classLoader)
             for (ctor in httpExCls.declaredConstructors) {
@@ -3780,17 +3805,53 @@ object OrderInterceptor {
                         override fun intercept(chain: XposedInterface.Chain): Any? {
                             val res = chain.proceed()
                             try {
+                                val exObj = chain.thisObject
+                                val exMsg = try { (exObj as? Throwable)?.message ?: "" } catch (_: Throwable) { "" }
                                 val resp = chain.args.firstOrNull()
+                                val details = StringBuilder()
+                                if (exMsg.isNotEmpty()) details.append("exMsg='").append(sanitizeDiagText(exMsg, 120)).append("' ")
                                 if (resp != null) {
-                                    val code = try { resp.javaClass.getMethod("code").invoke(resp) as? Int } catch (_: Throwable) { null }
-                                    val msg = try { resp.javaClass.getMethod("message").invoke(resp)?.toString() ?: "" } catch (_: Throwable) { "" }
-                                    val rawResp = try { resp.javaClass.getMethod("raw").invoke(resp) } catch (_: Throwable) { null }
-                                    val req = try { rawResp?.javaClass?.getMethod("request")?.invoke(rawResp) } catch (_: Throwable) { null }
-                                    val url = try { req?.javaClass?.getMethod("url")?.invoke(req)?.toString() ?: "" } catch (_: Throwable) { "" }
-                                    DiagnosticLogger.logWarn("LogoutDiag", "Retrofit HttpException code=$code msg='${sanitizeDiagText(msg, 80)}' url=$url")
+                                    val rStr = try { sanitizeDiagText(resp.toString(), 180) } catch (_: Throwable) { "" }
+                                    if (rStr.isNotEmpty()) details.append("resp=").append(rStr).append(" ")
+                                    try {
+                                        for (f in resp.javaClass.declaredFields) {
+                                            f.isAccessible = true
+                                            val fv = f.get(resp) ?: continue
+                                            val fs = sanitizeDiagText(fv.toString(), 140)
+                                            if (fs.contains("http", ignoreCase = true) ||
+                                                fs.contains("Response{", ignoreCase = true) ||
+                                                fs.contains("401") || fs.contains("403") || fs.contains("400") || fs.contains("500")
+                                            ) {
+                                                details.append(f.name).append("=").append(fs).append(" ")
+                                            }
+                                        }
+                                    } catch (_: Throwable) {}
                                 }
+                                val stack = Throwable().stackTrace.drop(1).take(6).joinToString(" <- ") { "${it.className}.${it.methodName}:${it.lineNumber}" }
+                                DiagnosticLogger.logWarn("LogoutDiag", "Retrofit HttpException | ${details.toString().trim()} | stack=$stack")
                             } catch (_: Throwable) {}
                             return res
+                        }
+                    })
+                    hooked++
+                }
+            }
+        } catch (_: Throwable) {}
+
+        // 2b. Diagnostic-only hook on v40110 obfuscated auth-clear interceptor f63.d / f63.intercept
+        try {
+            val f63Cls = Class.forName("f63", false, classLoader)
+            for (m in f63Cls.declaredMethods) {
+                if (m.name == "d") {
+                    module.hook(m).intercept(object : XposedInterface.Hooker {
+                        override fun intercept(chain: XposedInterface.Chain): Any? {
+                            try {
+                                val argsDesc = chain.args.joinToString(", ") { a ->
+                                    if (a == null) "null" else "${a.javaClass.simpleName}(${sanitizeDiagText(a.toString(), 140)})"
+                                }
+                                DiagnosticLogger.logWarn("LogoutDiag", "AuthClear f63.d($argsDesc) called")
+                            } catch (_: Throwable) {}
+                            return chain.proceed()
                         }
                     })
                     hooked++
@@ -6735,7 +6796,13 @@ object OrderInterceptor {
         val vpnActive = isVpnTransportActive(ctx)
         val hasNonVpn = findUnderlyingNonVpnNetwork(ctx) != null
         DiagnosticLogger.logStep("EdgeRoute", "Probe IPv4 candidates: [$summary] | vpnActive=$vpnActive, nonVpnBypass=$hasNonVpn")
-        return Pair(ruhFirst.map { it.addr }, ruhFirst.first().pop)
+        val bestPop = ruhFirst.first().pop
+        val preferredOnly = when {
+            bestPop == "RUH" -> ruhFirst.filter { it.pop == "RUH" }.map { it.addr }
+            bestPop in setOf("JED", "DMM", "KWI", "BAH", "DXB", "MCT") -> ruhFirst.filter { it.pop in setOf("JED", "DMM", "KWI", "BAH", "DXB", "MCT") }.map { it.addr }
+            else -> ruhFirst.map { it.addr }
+        }
+        return Pair(if (preferredOnly.isNotEmpty()) preferredOnly else ruhFirst.map { it.addr }, bestPop)
     }
 
     internal fun createUnsafeOkHttpClient(): OkHttpClient {
