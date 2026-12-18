@@ -3620,6 +3620,19 @@ object OrderInterceptor {
         }
     }
 
+    internal val recentLogoutGuard401Count = AtomicInteger(0)
+    @Volatile internal var lastLogoutGuardBlockRt: Long = 0L
+    @Volatile internal var lastReal401Rt: Long = 0L
+
+    private fun isKnownAutoLogoutStack(stack: String): Boolean {
+        return stack.contains("hhf\$a.invokeSuspend") ||
+            stack.contains("xJ3\$a.invokeSuspend") ||
+            stack.contains("xa1\$a.r") ||
+            stack.contains("ot40.clear") ||
+            stack.contains("s2b.clear") ||
+            stack.contains("N05.clear")
+    }
+
     internal fun hookSharedPrefsClearDiagnostics(module: XposedModule, classLoader: ClassLoader) {
         var hooked = 0
         try {
@@ -3652,10 +3665,32 @@ object OrderInterceptor {
                                 (prefFileName.contains("net.jahez.fleets.SharedPreferences", ignoreCase = true) ||
                                  prefFileName.contains("SANED_PREFERENCES", ignoreCase = true))
                             ) {
+                                val nowRt = SystemClock.elapsedRealtime()
+                                if (nowRt - lastReal401Rt > 30_000L) {
+                                    recentLogoutGuard401Count.set(0)
+                                }
+                                val liveInfo = if (cachedAuthToken.isNotEmpty()) inspectJwtClaims(cachedAuthToken) else null
+                                val tokenValid = liveInfo != null && liveInfo.isSanedDriverToken && !liveInfo.isExpired
+                                val isAutoClear = isKnownAutoLogoutStack(stack)
+                                val err401s = recentLogoutGuard401Count.get()
+                                if (isAutoClear && tokenValid && err401s < 2) {
+                                    lastLogoutGuardBlockRt = nowRt
+                                    DiagnosticLogger.logWarn(
+                                        "LogoutGuard",
+                                        "Blocked premature clear() on '$prefFileName' (token valid, exp=${liveInfo?.exp}, 401s=$err401s) | stack=$stack"
+                                    )
+                                    return ed
+                                }
+                                val allowReason = when {
+                                    !isAutoClear -> "manual_or_other_caller"
+                                    !tokenValid -> "token_missing_or_expired"
+                                    else -> "real_401s=$err401s"
+                                }
+                                recentLogoutGuard401Count.set(0)
                                 sanedPrefsConfirmedEmpty = true
                                 hasLiveProcessToken = false
                                 clearPersistedToken()
-                                DiagnosticLogger.logWarn("LogoutDiag", "Session prefs cleared ('$prefFileName') -> cleared cachedAuthToken & XposedProvider token")
+                                DiagnosticLogger.logWarn("LogoutGuard", "Allowed clear() on '$prefFileName' (reason=$allowReason) -> cleared cachedAuthToken & XposedProvider token")
                             }
                         }
                     } catch (_: Throwable) {}
@@ -3828,7 +3863,16 @@ object OrderInterceptor {
                                     } catch (_: Throwable) {}
                                 }
                                 val stack = Throwable().stackTrace.drop(1).take(6).joinToString(" <- ") { "${it.className}.${it.methodName}:${it.lineNumber}" }
-                                DiagnosticLogger.logWarn("LogoutDiag", "Retrofit HttpException | ${details.toString().trim()} | stack=$stack")
+                                val detailsStr = details.toString().trim()
+                                if (detailsStr.contains("HTTP 401") && detailsStr.contains("gateway.saned.io") && !detailsStr.contains("active/-1")) {
+                                    val nowRt = SystemClock.elapsedRealtime()
+                                    lastReal401Rt = nowRt
+                                    if (nowRt - lastLogoutGuardBlockRt < 30_000L) {
+                                        val c = recentLogoutGuard401Count.incrementAndGet()
+                                        DiagnosticLogger.logWarn("LogoutGuard", "Real HTTP 401 after blocked clear (count=$c/2) | $detailsStr")
+                                    }
+                                }
+                                DiagnosticLogger.logWarn("LogoutDiag", "Retrofit HttpException | $detailsStr | stack=$stack")
                             } catch (_: Throwable) {}
                             return res
                         }
