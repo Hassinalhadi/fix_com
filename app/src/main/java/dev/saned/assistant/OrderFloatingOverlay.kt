@@ -914,18 +914,7 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
                         verifiedOk = verifyCryptographicKeyAndTokenInEngine()
                         if (!verifiedOk && prevHwId.isNotEmpty()) jdrvHwDeviceId = prevHwId
                     }
-                    if (verifiedOk && isLicenseActiveInsideSaned(forceRefresh = true)) {
-                        val tokenCanonical = "$formatted|$jdrvHwDeviceId|$jdrvLicExpiryMs|$jdrvLicFeatureMask|$jdrvLicEpoch|19012"
-                        jdrvLicTokenSig = SecurityBridge.computeHmacHex(activity, tokenCanonical, 32)
-                        lastLocalOverlayModMs = System.currentTimeMillis()
-                        cachedLicenseOk = true
-                        lastLicenseVerifyRealtime = SystemClock.elapsedRealtime()
-                        persistLicenseFieldsLocally(activity)
-                        pushQuickSettingsUpdateToProvider(activity)
-                        android.widget.Toast.makeText(activity, if (isAr) "🟢 تم تفعيل الترخيص بنجاح!" else "🟢 License activated successfully!", android.widget.Toast.LENGTH_SHORT).show()
-                        dialog.dismiss()
-                        showFloatingQuickControlDialog(activity, statusDot, skipInitialSync = true)
-                    } else {
+                    if (!verifiedOk) {
                         jdrvLicKey = prevKey
                         jdrvLicActive = prevAct
                         jdrvEngineMagic = prevMagic
@@ -934,6 +923,52 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
                         cachedCryptoCacheKey = ""
                         cachedLicenseOk = false
                         android.widget.Toast.makeText(activity, if (isAr) "❌ المفتاح غير صالح أو منتهي الصلاحية" else "❌ Invalid or expired license key", android.widget.Toast.LENGTH_SHORT).show()
+                    } else {
+                        val targetBtn = this
+                        targetBtn.isEnabled = false
+                        targetBtn.text = if (isAr) "⏳ جاري التحقق من السيرفر..." else "⏳ Verifying with server..."
+                        val hwForLease = jdrvHwDeviceId
+                        Thread {
+                            val leaseOk = try {
+                                SignedLeaseManager.refreshLeaseSync(activity, formatted, hwForLease)
+                            } catch (_: Throwable) {
+                                false
+                            }
+                            activity.runOnUiThread {
+                                targetBtn.isEnabled = true
+                                targetBtn.text = if (isAr) "⚡ تفعيل المفتاح الآن" else "⚡ Activate Key Now"
+                                if (leaseOk && isLicenseActiveInsideSaned(forceRefresh = true)) {
+                                    val tokenCanonical = "$formatted|$jdrvHwDeviceId|$jdrvLicExpiryMs|$jdrvLicFeatureMask|$jdrvLicEpoch|19012"
+                                    jdrvLicTokenSig = SecurityBridge.computeHmacHex(activity, tokenCanonical, 32)
+                                    lastLocalOverlayModMs = System.currentTimeMillis()
+                                    cachedLicenseOk = true
+                                    lastLicenseVerifyRealtime = SystemClock.elapsedRealtime()
+                                    persistLicenseFieldsLocally(activity)
+                                    pushQuickSettingsUpdateToProvider(activity)
+                                    android.widget.Toast.makeText(activity, if (isAr) "🟢 تم تفعيل الترخيص بنجاح!" else "🟢 License activated successfully!", android.widget.Toast.LENGTH_SHORT).show()
+                                    dialog.dismiss()
+                                    showFloatingQuickControlDialog(activity, statusDot, skipInitialSync = true)
+                                } else {
+                                    jdrvLicKey = prevKey
+                                    jdrvLicActive = prevAct
+                                    jdrvEngineMagic = prevMagic
+                                    jdrvLicExpiryMs = prevExp
+                                    jdrvHwDeviceId = prevHwId
+                                    cachedCryptoCacheKey = ""
+                                    cachedLicenseOk = false
+                                    val reason = SignedLeaseManager.lastLeaseError.ifEmpty { "LEASE_DENIED" }
+                                    android.widget.Toast.makeText(
+                                        activity,
+                                        if (isAr) "❌ تعذر التحقق من الترخيص ($reason)" else "❌ License verification failed ($reason)",
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                        }.apply {
+                            isDaemon = true
+                            name = "JDrv-OverlayActivate"
+                            start()
+                        }
                     }
                 }
             }
