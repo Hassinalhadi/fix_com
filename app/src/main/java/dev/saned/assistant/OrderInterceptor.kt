@@ -3633,6 +3633,24 @@ object OrderInterceptor {
             stack.contains("N05.clear")
     }
 
+    private fun shouldBlockAutoLogout(): Pair<Boolean, String> {
+        val nowRt = SystemClock.elapsedRealtime()
+        if (nowRt - lastReal401Rt > 30_000L) {
+            recentLogoutGuard401Count.set(0)
+        }
+        val liveInfo = if (cachedAuthToken.isNotEmpty()) inspectJwtClaims(cachedAuthToken) else null
+        val tokenValid = liveInfo != null && liveInfo.isSanedDriverToken && !liveInfo.isExpired
+        val err401s = recentLogoutGuard401Count.get()
+        if (tokenValid && err401s < 2) {
+            return true to "exp=${liveInfo?.exp}, 401s=$err401s"
+        }
+        val reason = when {
+            !tokenValid -> "token_missing_or_expired"
+            else -> "real_401s=$err401s"
+        }
+        return false to reason
+    }
+
     internal fun hookSharedPrefsClearDiagnostics(module: XposedModule, classLoader: ClassLoader) {
         var hooked = 0
         try {
@@ -3660,32 +3678,35 @@ object OrderInterceptor {
                             val triggerCtx = logoutCoroutineContext.get()
                             val ctxSuffix = if (!triggerCtx.isNullOrEmpty()) " | trigger=$triggerCtx" else ""
                             DiagnosticLogger.logWarn("LogoutDiag", "SharedPrefs.Editor.clear() on '$prefFileName'$ctxSuffix | stack=$stack")
+                            val nowRt = SystemClock.elapsedRealtime()
+                            if (prefFileName.contains("stream", ignoreCase = true) &&
+                                (nowRt - lastLogoutGuardBlockRt < 5_000L)
+                            ) {
+                                val (canBlock, info) = shouldBlockAutoLogout()
+                                if (canBlock) {
+                                    DiagnosticLogger.logWarn(
+                                        "LogoutGuard",
+                                        "Blocked follow-up clear() on '$prefFileName' after premature logout ($info) | stack=$stack"
+                                    )
+                                    return ed
+                                }
+                            }
                             if (
                                 !prefFileName.contains("stream", ignoreCase = true) &&
                                 (prefFileName.contains("net.jahez.fleets.SharedPreferences", ignoreCase = true) ||
                                  prefFileName.contains("SANED_PREFERENCES", ignoreCase = true))
                             ) {
-                                val nowRt = SystemClock.elapsedRealtime()
-                                if (nowRt - lastReal401Rt > 30_000L) {
-                                    recentLogoutGuard401Count.set(0)
-                                }
-                                val liveInfo = if (cachedAuthToken.isNotEmpty()) inspectJwtClaims(cachedAuthToken) else null
-                                val tokenValid = liveInfo != null && liveInfo.isSanedDriverToken && !liveInfo.isExpired
+                                val (canBlock, info) = shouldBlockAutoLogout()
                                 val isAutoClear = isKnownAutoLogoutStack(stack)
-                                val err401s = recentLogoutGuard401Count.get()
-                                if (isAutoClear && tokenValid && err401s < 2) {
+                                if (isAutoClear && canBlock) {
                                     lastLogoutGuardBlockRt = nowRt
                                     DiagnosticLogger.logWarn(
                                         "LogoutGuard",
-                                        "Blocked premature clear() on '$prefFileName' (token valid, exp=${liveInfo?.exp}, 401s=$err401s) | stack=$stack"
+                                        "Blocked premature clear() on '$prefFileName' (token valid, $info) | stack=$stack"
                                     )
                                     return ed
                                 }
-                                val allowReason = when {
-                                    !isAutoClear -> "manual_or_other_caller"
-                                    !tokenValid -> "token_missing_or_expired"
-                                    else -> "real_401s=$err401s"
-                                }
+                                val allowReason = if (!isAutoClear) "manual_or_other_caller" else info
                                 recentLogoutGuard401Count.set(0)
                                 sanedPrefsConfirmedEmpty = true
                                 hasLiveProcessToken = false
@@ -3727,6 +3748,15 @@ object OrderInterceptor {
                                 val triggerCtx = logoutCoroutineContext.get()
                                 val ctxSuffix = if (!triggerCtx.isNullOrEmpty()) " | trigger=$triggerCtx" else ""
                                 DiagnosticLogger.logWarn("LogoutDiag", "SharedPrefs.Editor.remove(key='$keyArg') on '$prefFileName'$ctxSuffix | stack=$stack")
+                                val nowRt = SystemClock.elapsedRealtime()
+                                if (isKnownAutoLogoutStack(stack) || (nowRt - lastLogoutGuardBlockRt < 5_000L)) {
+                                    val (canBlock, info) = shouldBlockAutoLogout()
+                                    if (canBlock) {
+                                        lastLogoutGuardBlockRt = nowRt
+                                        DiagnosticLogger.logWarn("LogoutGuard", "Blocked premature remove(key='$keyArg') on '$prefFileName' ($info)")
+                                        return ed
+                                    }
+                                }
                             }
                         }
                     } catch (_: Throwable) {}
@@ -3902,6 +3932,16 @@ object OrderInterceptor {
                                 } catch (_: Throwable) { "" }
                                 if (desc.isNotEmpty()) {
                                     logoutCoroutineContext.set("$clsName.$methodName -> $desc")
+                                }
+                                val (canBlockCoro, coroInfo) = shouldBlockAutoLogout()
+                                if (canBlockCoro) {
+                                    lastLogoutGuardBlockRt = SystemClock.elapsedRealtime()
+                                    DiagnosticLogger.logWarn(
+                                        "LogoutGuard",
+                                        "Aborted auto-logout coroutine $clsName.$methodName ($coroInfo)${if (desc.isNotEmpty()) " | $desc" else ""}"
+                                    )
+                                    logoutCoroutineContext.set(prev)
+                                    return Unit
                                 }
                                 return try {
                                     chain.proceed()
