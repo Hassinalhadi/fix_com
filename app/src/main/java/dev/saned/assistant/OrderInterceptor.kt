@@ -6862,12 +6862,8 @@ object OrderInterceptor {
         val hasNonVpn = findUnderlyingNonVpnNetwork(ctx) != null
         DiagnosticLogger.logStep("EdgeRoute", "Probe IPv4 candidates: [$summary] | vpnActive=$vpnActive, nonVpnBypass=$hasNonVpn")
         val bestPop = ruhFirst.first().pop
-        val preferredOnly = when {
-            bestPop == "RUH" -> ruhFirst.filter { it.pop == "RUH" }.map { it.addr }
-            bestPop in setOf("JED", "DMM", "KWI", "BAH", "DXB", "MCT") -> ruhFirst.filter { it.pop in setOf("JED", "DMM", "KWI", "BAH", "DXB", "MCT") }.map { it.addr }
-            else -> ruhFirst.map { it.addr }
-        }
-        return Pair(if (preferredOnly.isNotEmpty()) preferredOnly else ruhFirst.map { it.addr }, bestPop)
+        val orderedWithFallback = ruhFirst.map { it.addr }.distinctBy { it.hostAddress }
+        return Pair(orderedWithFallback, bestPop)
     }
 
     internal fun createUnsafeOkHttpClient(): OkHttpClient {
@@ -6888,7 +6884,9 @@ object OrderInterceptor {
                     return try {
                         val isSaned = hostname.contains("saned.io", ignoreCase = true) || hostname.contains("jahez.net", ignoreCase = true)
                         if (isSaned && pinnedSanedEdgeAddrs.isNotEmpty()) {
-                            return pinnedSanedEdgeAddrs
+                            val fallbackV4 = try { okhttp3.Dns.SYSTEM.lookup(hostname).filterIsInstance<java.net.Inet4Address>() } catch (_: Throwable) { emptyList() }
+                            val combined = (pinnedSanedEdgeAddrs + fallbackV4).distinctBy { it.hostAddress }
+                            if (combined.isNotEmpty()) return combined
                         }
                         val nowRt = SystemClock.elapsedRealtime()
                         if (isSaned && cachedSanedAddrs.isNotEmpty() && (nowRt - lastDnsResolveRt) < 120_000L) {
@@ -6924,9 +6922,9 @@ object OrderInterceptor {
                 .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
                 .pingInterval(3, TimeUnit.SECONDS)
                 .retryOnConnectionFailure(true)
-                .connectTimeout(2500, TimeUnit.MILLISECONDS)
-                .readTimeout(2500, TimeUnit.MILLISECONDS)
-                .writeTimeout(2500, TimeUnit.MILLISECONDS)
+                .connectTimeout(1600, TimeUnit.MILLISECONDS)
+                .readTimeout(1600, TimeUnit.MILLISECONDS)
+                .writeTimeout(1600, TimeUnit.MILLISECONDS)
                 .build()
         } catch (_: Throwable) {
             OkHttpClient.Builder()
@@ -6934,9 +6932,9 @@ object OrderInterceptor {
                 .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
                 .pingInterval(3, TimeUnit.SECONDS)
                 .retryOnConnectionFailure(true)
-                .connectTimeout(2500, TimeUnit.MILLISECONDS)
-                .readTimeout(2500, TimeUnit.MILLISECONDS)
-                .writeTimeout(2500, TimeUnit.MILLISECONDS)
+                .connectTimeout(1600, TimeUnit.MILLISECONDS)
+                .readTimeout(1600, TimeUnit.MILLISECONDS)
+                .writeTimeout(1600, TimeUnit.MILLISECONDS)
                 .build()
         }
     }
