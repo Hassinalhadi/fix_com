@@ -133,15 +133,23 @@ object SignedLeaseManager {
             val wantKey = licenseKey.trim().uppercase(Locale.US)
             val wantDev = deviceId.trim().uppercase(Locale.US)
             val nowMs = System.currentTimeMillis()
-            if (rKey != wantKey || rDev != wantDev || status != "ACTIVE" ||
-                APP_VERSION_CODE < minVer || srvTs <= 1700000000000L ||
-                expMs <= srvTs || nowMs > expMs
-            ) {
+            val badRestoreReason = when {
+                rKey != wantKey -> "KEY_MISMATCH"
+                rDev != wantDev -> "DEV_MISMATCH"
+                status != "ACTIVE" -> "STATUS_${status.ifEmpty { "UNKNOWN" }}"
+                APP_VERSION_CODE < minVer -> "MIN_VER_$minVer"
+                srvTs <= 1700000000000L || expMs <= srvTs -> "BAD_TS"
+                nowMs > expMs -> "LEASE_EXPIRED"
+                else -> ""
+            }
+            if (badRestoreReason.isNotEmpty()) {
+                DiagnosticLogger.logWarn("SignedLease", "Restore rejected: $badRestoreReason")
                 clearInMemoryLease(ctx)
                 return false
             }
             val canonical = "$rKey|$rDev|$srvTs|$expMs|$minVer|$status|$encCfg"
             if (sigEc.isEmpty() || !SecurityBridge.verifyAsymmetricRemoteSig(canonical, sigEc)) {
+                DiagnosticLogger.logWarn("SignedLease", "Restore rejected: BAD_LEASE_SIG")
                 clearInMemoryLease(ctx)
                 return false
             }
@@ -189,9 +197,20 @@ object SignedLeaseManager {
 
     fun refreshLeaseSync(ctx: Context?, licenseKey: String, deviceId: String): Boolean {
         if (!isServerEnforced()) return true
-        if (licenseKey.isBlank() || deviceId.isBlank()) return false
+        if (licenseKey.isBlank()) {
+            lastLeaseError = "EMPTY_KEY"
+            DiagnosticLogger.logWarn("SignedLease", "Lease check failed: EMPTY_KEY")
+            return false
+        }
+        if (deviceId.isBlank()) {
+            lastLeaseError = "EMPTY_DEVICE_ID"
+            DiagnosticLogger.logWarn("SignedLease", "Lease check failed: EMPTY_DEVICE_ID")
+            return false
+        }
         if (!SecurityBridge.isEnvironmentSafe()) {
-            clearInMemoryLease()
+            lastLeaseError = "ENV_UNSAFE"
+            DiagnosticLogger.logWarn("SignedLease", "Lease check failed: ENV_UNSAFE")
+            clearInMemoryLease(ctx)
             return false
         }
         return try {
@@ -214,12 +233,14 @@ object SignedLeaseManager {
                 val bodyStr = resp.body?.string() ?: ""
                 if (!resp.isSuccessful || bodyStr.isEmpty()) {
                     lastLeaseError = try { JSONObject(bodyStr).optString("error", "HTTP_${resp.code}") } catch (_: Throwable) { "HTTP_${resp.code}" }
+                    DiagnosticLogger.logWarn("SignedLease", "Lease HTTP error: code=${resp.code}, err=$lastLeaseError")
                     if (resp.code == 403) clearInMemoryLease(ctx)
                     return@use false
                 }
                 val j = JSONObject(bodyStr)
                 if (!j.optBoolean("ok", false)) {
                     lastLeaseError = j.optString("error", "REJECTED")
+                    DiagnosticLogger.logWarn("SignedLease", "Lease server rejected: $lastLeaseError")
                     clearInMemoryLease(ctx)
                     return@use false
                 }
@@ -232,20 +253,27 @@ object SignedLeaseManager {
                 val encCfg = j.optString("config_enc", "")
                 val sigEc = j.optString("sig_ec", "")
 
-                if (rKey != licenseKey.trim().uppercase(Locale.US) ||
-                    rDev != deviceId.trim().uppercase(Locale.US) ||
-                    status != "ACTIVE" ||
-                    APP_VERSION_CODE < minVer ||
-                    srvTs <= 1700000000000L ||
-                    expMs <= srvTs
-                ) {
-                    clearInMemoryLease()
+                val wantKey = licenseKey.trim().uppercase(Locale.US)
+                val wantDev = deviceId.trim().uppercase(Locale.US)
+                val badFieldReason = when {
+                    rKey != wantKey -> "KEY_MISMATCH"
+                    rDev != wantDev -> "DEV_MISMATCH"
+                    status != "ACTIVE" -> "STATUS_${status.ifEmpty { "UNKNOWN" }}"
+                    APP_VERSION_CODE < minVer -> "MIN_VER_$minVer"
+                    srvTs <= 1700000000000L || expMs <= srvTs -> "BAD_TS"
+                    else -> ""
+                }
+                if (badFieldReason.isNotEmpty()) {
+                    lastLeaseError = badFieldReason
+                    DiagnosticLogger.logWarn("SignedLease", "Lease response invalid: $badFieldReason")
+                    clearInMemoryLease(ctx)
                     return@use false
                 }
 
                 val canonical = "$rKey|$rDev|$srvTs|$expMs|$minVer|$status|$encCfg"
                 if (sigEc.isEmpty() || !SecurityBridge.verifyAsymmetricRemoteSig(canonical, sigEc)) {
                     lastLeaseError = "BAD_LEASE_SIG"
+                    DiagnosticLogger.logWarn("SignedLease", "Lease signature invalid: BAD_LEASE_SIG")
                     clearInMemoryLease(ctx)
                     return@use false
                 }
@@ -267,10 +295,12 @@ object SignedLeaseManager {
                 leaseActive = true
                 lastLeaseError = ""
                 persistVerifiedLease(ctx, bodyStr)
+                DiagnosticLogger.logStep("SignedLease", "Lease refreshed ok (expMs=$expMs)")
                 true
             }
         } catch (t: Throwable) {
             lastLeaseError = t.javaClass.simpleName
+            DiagnosticLogger.logWarn("SignedLease", "Lease refresh exception: $lastLeaseError")
             false
         }
     }
