@@ -2382,8 +2382,8 @@ object OrderInterceptor {
         val reqKey = CACHED_FCM_KEYS.firstOrNull() ?: "requestId"
         val reqId = (dataMap[reqKey] as? String)?.trim().orEmpty()
         val dedupeKey = when {
-            msgId.isNotEmpty() -> "m:$msgId"
             reqId.isNotEmpty() -> "r:$reqId"
+            msgId.isNotEmpty() -> "m:$msgId"
             else -> return true
         }
         val prev = recentFcmHandledRt.put(dedupeKey, now)
@@ -3838,26 +3838,7 @@ object OrderInterceptor {
             }
         } catch (_: Throwable) {}
 
-        // 2b. Diagnostic-only hook on v40110 obfuscated auth-clear interceptor f63.d / f63.intercept
-        try {
-            val f63Cls = Class.forName("f63", false, classLoader)
-            for (m in f63Cls.declaredMethods) {
-                if (m.name == "d") {
-                    module.hook(m).intercept(object : XposedInterface.Hooker {
-                        override fun intercept(chain: XposedInterface.Chain): Any? {
-                            try {
-                                val argsDesc = chain.args.joinToString(", ") { a ->
-                                    if (a == null) "null" else "${a.javaClass.simpleName}(${sanitizeDiagText(a.toString(), 140)})"
-                                }
-                                DiagnosticLogger.logWarn("LogoutDiag", "AuthClear f63.d($argsDesc) called")
-                            } catch (_: Throwable) {}
-                            return chain.proceed()
-                        }
-                    })
-                    hooked++
-                }
-            }
-        } catch (_: Throwable) {}
+
 
         // 3. Hook known logout-clear coroutine entrypoints (hhf$a for v40110, xa1$a for v40104)
         val coroutineTargets = listOf(
