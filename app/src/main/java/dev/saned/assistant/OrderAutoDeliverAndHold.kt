@@ -62,7 +62,7 @@ internal fun OrderInterceptor.dispatchScreenTap(root: android.view.View, x: Floa
     val d = android.view.MotionEvent.obtain(t, t, android.view.MotionEvent.ACTION_DOWN, x, y, 0).apply {
         source = android.view.InputDevice.SOURCE_TOUCHSCREEN
     }
-    val u = android.view.MotionEvent.obtain(t, t + 40L, android.view.MotionEvent.ACTION_UP, x, y, 0).apply {
+    val u = android.view.MotionEvent.obtain(t, t + 8L, android.view.MotionEvent.ACTION_UP, x, y, 0).apply {
         source = android.view.InputDevice.SOURCE_TOUCHSCREEN
     }
     root.dispatchTouchEvent(d)
@@ -85,8 +85,8 @@ internal fun OrderInterceptor.dispatchScreenSwipe(
     root.dispatchTouchEvent(d)
     d.recycle()
 
-    val steps = 14
-    val stepMs = 20L
+    val steps = 6
+    val stepMs = 6L
     for (s in 1..steps) {
         val frac = s.toFloat() / steps
         mainHandler.postDelayed({
@@ -127,8 +127,8 @@ internal fun OrderInterceptor.dispatchVerticalSwipe(
     }
     root.dispatchTouchEvent(d)
     d.recycle()
-    val steps = 12
-    val stepMs = 18L
+    val steps = 6
+    val stepMs = 6L
     for (s in 1..steps) {
         val frac = s.toFloat() / steps
         mainHandler.postDelayed({
@@ -309,7 +309,7 @@ internal fun OrderInterceptor.autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVi
                         val sy = screenH * 0.88f
                         val ey = screenH * 0.20f
                         dispatchVerticalSwipe(root, cx, sy, ey) {
-                            mainHandler.postDelayed({ autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVisible = true, allowOpenCard = false) }, 320L)
+                            mainHandler.postDelayed({ autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVisible = true, allowOpenCard = false) }, 100L)
                         }
                     }
                     return@runOnUiThread
@@ -318,9 +318,9 @@ internal fun OrderInterceptor.autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVi
                 if (act.javaClass.name.contains("IncomingDispatch", true)) {
                     DiagnosticLogger.logWarn("AutoDeliver", "Closing IncomingDispatchActivity to open active order on Home")
                     try { act.finish() } catch (_: Throwable) {}
-                    mainHandler.postDelayed({ autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVisible = false, allowOpenCard = true) }, 280L)
-                    mainHandler.postDelayed({ autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVisible = true, allowOpenCard = false) }, 750L)
-                    mainHandler.postDelayed({ autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVisible = true, allowOpenCard = false) }, 1300L)
+                    mainHandler.postDelayed({ autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVisible = false, allowOpenCard = true) }, 120L)
+                    mainHandler.postDelayed({ autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVisible = true, allowOpenCard = false) }, 320L)
+                    mainHandler.postDelayed({ autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVisible = true, allowOpenCard = false) }, 650L)
                     return@runOnUiThread
                 }
                 if (allowOpenCard) {
@@ -333,7 +333,7 @@ internal fun OrderInterceptor.autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVi
                         val ey = screenH * 0.22f
                         DiagnosticLogger.logWarn("AutoDeliver", "Collapsed DropOff sheet detected -> dragging UP from y=${sy.toInt()} to y=${ey.toInt()}")
                         dispatchVerticalSwipe(root, cx, sy, ey) {
-                            mainHandler.postDelayed({ autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVisible = true, allowOpenCard = false) }, 260L)
+                            mainHandler.postDelayed({ autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVisible = true, allowOpenCard = false) }, 80L)
                         }
                     } else {
                         var tappedCard = false
@@ -355,10 +355,10 @@ internal fun OrderInterceptor.autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVi
                         }
                     }
                 }
-                mainHandler.postDelayed({ autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVisible = true, allowOpenCard = false) }, 550L)
-                mainHandler.postDelayed({ autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVisible = true, allowOpenCard = false) }, 1150L)
-                mainHandler.postDelayed({ autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVisible = true, allowOpenCard = false) }, 1800L)
-                mainHandler.postDelayed({ autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVisible = true, allowOpenCard = false) }, 2500L)
+                mainHandler.postDelayed({ autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVisible = true, allowOpenCard = false) }, 200L)
+                mainHandler.postDelayed({ autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVisible = true, allowOpenCard = false) }, 450L)
+                mainHandler.postDelayed({ autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVisible = true, allowOpenCard = false) }, 800L)
+                mainHandler.postDelayed({ autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVisible = true, allowOpenCard = false) }, 1300L)
                 return@runOnUiThread
             }
 
@@ -407,7 +407,7 @@ internal fun OrderInterceptor.autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVi
                 }
             }
 
-            // 2. After 240ms, slide Confirm Delivery slider from thumb to end in real-time frames
+            // 2. After 35ms, slide Confirm Delivery slider from thumb to end at maximum reliable speed
             val cr = confirmRect
             val isRtl = (act.resources.configuration.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL)
             mainHandler.postDelayed({
@@ -423,7 +423,7 @@ internal fun OrderInterceptor.autoCompleteDropOffOnCurrentScreen(onlyIfDropOffVi
                         DiagnosticLogger.logWarn("AutoDeliver", "Swipe gesture finished; waiting for 'Order is Delivered' confirmation")
                     }
                 } catch (_: Throwable) {}
-            }, 150L)
+            }, 35L)
         } catch (t: Throwable) {
             DiagnosticLogger.logWarn("AutoDeliver", "Err: ${t.message}")
         }
