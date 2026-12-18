@@ -5156,8 +5156,9 @@ object OrderInterceptor {
                 val lastErrCodeAtom = AtomicInteger(0)
                 val lastErrBodyRef = AtomicReference<String>("")
                 val lastDiagMetaRef = AtomicReference<String>("")
-                val useA17Engine = isAndroid17Mode
-                val streamCount = if (useA17Engine) 1 else (if (isAccept) 4 else 1)
+                // Force A16_4STREAM (4 parallel staggered streams: 0/6/14/24ms) for ACCEPT even on Android 17
+                val useA17Engine = false
+                val streamCount = if (isAccept) 4 else 1
                 val doneLatch = CountDownLatch(1)
                 val finishedStreams = AtomicInteger(0)
 
