@@ -137,10 +137,12 @@ object SignedLeaseManager {
                 APP_VERSION_CODE < minVer || srvTs <= 1700000000000L ||
                 expMs <= srvTs || nowMs > expMs
             ) {
+                clearInMemoryLease(ctx)
                 return false
             }
             val canonical = "$rKey|$rDev|$srvTs|$expMs|$minVer|$status|$encCfg"
-            if (sigEc.isNotEmpty() && !SecurityBridge.verifyAsymmetricRemoteSig(canonical, sigEc)) {
+            if (sigEc.isEmpty() || !SecurityBridge.verifyAsymmetricRemoteSig(canonical, sigEc)) {
+                clearInMemoryLease(ctx)
                 return false
             }
             val certHex = SecurityBridge.expectedCertSha256()
@@ -242,9 +244,9 @@ object SignedLeaseManager {
                 }
 
                 val canonical = "$rKey|$rDev|$srvTs|$expMs|$minVer|$status|$encCfg"
-                if (sigEc.isNotEmpty() && !SecurityBridge.verifyAsymmetricRemoteSig(canonical, sigEc)) {
+                if (sigEc.isEmpty() || !SecurityBridge.verifyAsymmetricRemoteSig(canonical, sigEc)) {
                     lastLeaseError = "BAD_LEASE_SIG"
-                    clearInMemoryLease()
+                    clearInMemoryLease(ctx)
                     return@use false
                 }
 
