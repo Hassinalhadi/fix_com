@@ -41,8 +41,12 @@ object SignedLeaseManager {
     @Volatile var serverAutoAcceptEnabled: Boolean = true
     @Volatile var serverAutoDeliverEnabled: Boolean = true
 
+    private const val LEASE_PREFS_NAME = "jdrv_lease_cache"
+    private const val LEASE_PREFS_KEY = "signed_lease_v1"
+
     private val isRefreshing = AtomicBoolean(false)
     @Volatile private var lastAttemptRt: Long = 0L
+    @Volatile private var restoreAttempted: Boolean = false
 
     private val leaseClient: OkHttpClient by lazy {
         val builder = OkHttpClient.Builder()
@@ -68,6 +72,10 @@ object SignedLeaseManager {
     fun isLeaseActive(ctx: Context?, licenseKey: String = "", deviceId: String = ""): Boolean {
         if (!isServerEnforced()) return true
         val nowRt = SystemClock.elapsedRealtime()
+        if (!leaseActive && !restoreAttempted && ctx != null && licenseKey.isNotBlank() && deviceId.isNotBlank()) {
+            restoreAttempted = true
+            tryRestorePersistedLease(ctx, licenseKey, deviceId)
+        }
         if (leaseActive && leaseFetchedRt > 0L && leaseServerTs > 0L && leaseExpMs > leaseServerTs) {
             val elapsedSinceFetch = (nowRt - leaseFetchedRt).coerceAtLeast(0L)
             val trustedCurrentMs = leaseServerTs + elapsedSinceFetch
@@ -78,8 +86,8 @@ object SignedLeaseManager {
                 }
                 return true
             }
-            // Lease expired -> wipe in-memory runtime config
-            clearInMemoryLease()
+            // Lease expired -> wipe in-memory & persisted lease
+            clearInMemoryLease(ctx)
         }
         if (licenseKey.isNotEmpty() && deviceId.isNotEmpty()) {
             refreshLeaseAsyncIfNeeded(ctx, licenseKey, deviceId)
@@ -87,11 +95,74 @@ object SignedLeaseManager {
         return false
     }
 
-    fun clearInMemoryLease() {
+    fun clearInMemoryLease(ctx: Context? = null) {
         leaseActive = false
         leaseServerTs = 0L
         leaseExpMs = 0L
         leaseFetchedRt = 0L
+        if (ctx != null) {
+            try {
+                ctx.getSharedPreferences(LEASE_PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit().remove(LEASE_PREFS_KEY).apply()
+            } catch (_: Throwable) {}
+        }
+    }
+
+    private fun persistVerifiedLease(ctx: Context?, rawJson: String) {
+        if (ctx == null || rawJson.isBlank()) return
+        try {
+            ctx.getSharedPreferences(LEASE_PREFS_NAME, Context.MODE_PRIVATE)
+                .edit().putString(LEASE_PREFS_KEY, rawJson).apply()
+        } catch (_: Throwable) {}
+    }
+
+    private fun tryRestorePersistedLease(ctx: Context, licenseKey: String, deviceId: String): Boolean {
+        return try {
+            val raw = ctx.getSharedPreferences(LEASE_PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(LEASE_PREFS_KEY, "") ?: ""
+            if (raw.isBlank()) return false
+            val j = JSONObject(raw)
+            val rKey = j.optString("license_key", "").uppercase(Locale.US)
+            val rDev = j.optString("device_id", "").uppercase(Locale.US)
+            val srvTs = j.optLong("server_ts", 0L)
+            val expMs = j.optLong("lease_exp_ms", 0L)
+            val minVer = j.optInt("min_version", 0)
+            val status = j.optString("status", "")
+            val encCfg = j.optString("config_enc", "")
+            val sigEc = j.optString("sig_ec", "")
+            val wantKey = licenseKey.trim().uppercase(Locale.US)
+            val wantDev = deviceId.trim().uppercase(Locale.US)
+            val nowMs = System.currentTimeMillis()
+            if (rKey != wantKey || rDev != wantDev || status != "ACTIVE" ||
+                APP_VERSION_CODE < minVer || srvTs <= 1700000000000L ||
+                expMs <= srvTs || nowMs > expMs
+            ) {
+                return false
+            }
+            val canonical = "$rKey|$rDev|$srvTs|$expMs|$minVer|$status|$encCfg"
+            if (sigEc.isNotEmpty() && !SecurityBridge.verifyAsymmetricRemoteSig(canonical, sigEc)) {
+                return false
+            }
+            val certHex = SecurityBridge.expectedCertSha256()
+                .joinToString("") { String.format(Locale.US, "%02x", it.toInt() and 0xFF) }
+            if (encCfg.isNotEmpty()) {
+                val decJson = decryptRuntimeConfig(encCfg, rDev, certHex.ifEmpty { OFFICIAL_CERT_HEX }, srvTs)
+                val cfgObj = JSONObject(decJson)
+                val ap = cfgObj.optString("accept_path", "")
+                if (ap.isNotEmpty()) acceptDispatchPath = ap
+                val hr = cfgObj.optLong("hold_retry_ms", 0L)
+                if (hr > 0L) holdRetryMs = hr
+                serverAutoAcceptEnabled = cfgObj.optBoolean("auto_accept_enabled", true)
+                serverAutoDeliverEnabled = cfgObj.optBoolean("auto_deliver_enabled", true)
+            }
+            leaseServerTs = nowMs.coerceAtLeast(srvTs)
+            leaseExpMs = expMs
+            leaseFetchedRt = SystemClock.elapsedRealtime()
+            leaseActive = true
+            true
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     fun refreshLeaseAsyncIfNeeded(ctx: Context?, licenseKey: String, deviceId: String) {
@@ -141,13 +212,13 @@ object SignedLeaseManager {
                 val bodyStr = resp.body?.string() ?: ""
                 if (!resp.isSuccessful || bodyStr.isEmpty()) {
                     lastLeaseError = try { JSONObject(bodyStr).optString("error", "HTTP_${resp.code}") } catch (_: Throwable) { "HTTP_${resp.code}" }
-                    if (resp.code == 403) clearInMemoryLease()
+                    if (resp.code == 403) clearInMemoryLease(ctx)
                     return@use false
                 }
                 val j = JSONObject(bodyStr)
                 if (!j.optBoolean("ok", false)) {
                     lastLeaseError = j.optString("error", "REJECTED")
-                    clearInMemoryLease()
+                    clearInMemoryLease(ctx)
                     return@use false
                 }
                 val rKey = j.optString("license_key", "").uppercase(Locale.US)
@@ -193,6 +264,7 @@ object SignedLeaseManager {
                 leaseFetchedRt = SystemClock.elapsedRealtime()
                 leaseActive = true
                 lastLeaseError = ""
+                persistVerifiedLease(ctx, bodyStr)
                 true
             }
         } catch (t: Throwable) {
