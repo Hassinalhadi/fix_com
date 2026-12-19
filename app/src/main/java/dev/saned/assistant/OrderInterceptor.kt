@@ -1900,8 +1900,9 @@ object OrderInterceptor {
         try { hookInstrumentation(module) } catch (t: Throwable) { DiagnosticLogger.logError("hookInstrumentation", "Error", t) }
         try { hookCipher(module) } catch (t: Throwable) { DiagnosticLogger.logError("hookCipher", "Error", t) }
         try { hookOkHttp(module, classLoader) } catch (t: Throwable) { DiagnosticLogger.logError("hookOkHttp", "Error", t) }
-        try { hookSharedPrefsClearDiagnostics(module, classLoader) } catch (t: Throwable) { DiagnosticLogger.logError("LogoutDiag", "Error hooking SharedPrefs clear", t) }
-        try { hookLogoutNetworkDiagnostics(module, classLoader) } catch (t: Throwable) { DiagnosticLogger.logError("LogoutDiag", "Error hooking logout network diagnostics", t) }
+        // LogoutDiag / LogoutGuard hooks disabled per A/B test (EditorImpl.clear(), Retrofit HttpException, hhf$a.invokeSuspend)
+        // try { hookSharedPrefsClearDiagnostics(module, classLoader) } catch (t: Throwable) { DiagnosticLogger.logError("LogoutDiag", "Error hooking SharedPrefs clear", t) }
+        // try { hookLogoutNetworkDiagnostics(module, classLoader) } catch (t: Throwable) { DiagnosticLogger.logError("LogoutDiag", "Error hooking logout network diagnostics", t) }
         try { hookPassiveHttpHeaderBuilders(module, classLoader) } catch (t: Throwable) { DiagnosticLogger.logError("hookPassiveHeaders", "Error", t) }
         try { hookSharedPreferences(module, classLoader) } catch (t: Throwable) {}
         try { hookSanedLiteMode(module, classLoader) } catch (_: Throwable) {}
