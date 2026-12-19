@@ -937,6 +937,7 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
                             jdrvHwDeviceId = "JID-${String(chars, 0, 4)}-${String(chars, 4, 4)}"
                         } catch (_: Throwable) {}
                     }
+                    val resolvedHwId = jdrvHwDeviceId
                     jdrvLicKey = formatted
                     jdrvLicActive = true
                     jdrvEngineMagic = 0x4A44
@@ -965,7 +966,7 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
                         val targetBtn = this
                         targetBtn.isEnabled = false
                         targetBtn.text = if (isAr) "⏳ جاري التحقق من السيرفر..." else "⏳ Verifying with server..."
-                        val hwForLease = jdrvHwDeviceId.ifEmpty { prevHwId }
+                        val hwForLease = jdrvHwDeviceId.ifEmpty { resolvedHwId }.ifEmpty { prevHwId }
                         Thread {
                             val leaseOk = try {
                                 SignedLeaseManager.refreshLeaseSync(activity, formatted, hwForLease)
