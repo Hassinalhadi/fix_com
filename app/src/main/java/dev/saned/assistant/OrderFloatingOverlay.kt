@@ -899,6 +899,44 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
                             if (pDev.isNotEmpty()) jdrvHwDeviceId = pDev
                         } catch (_: Throwable) {}
                     }
+                    if (jdrvHwDeviceId.isBlank()) {
+                        for (prefsName in listOf("sanedhook_settings", "jdrv_order_rank_prefs")) {
+                            try {
+                                val cached = activity.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+                                    .getString("jdrv_hw_device_id", "")?.trim() ?: ""
+                                if (cached.isNotEmpty()) {
+                                    jdrvHwDeviceId = cached
+                                    break
+                                }
+                            } catch (_: Throwable) {}
+                        }
+                    }
+                    if (jdrvHwDeviceId.isBlank()) {
+                        try {
+                            val androidId = android.provider.Settings.Secure.getString(
+                                activity.contentResolver,
+                                android.provider.Settings.Secure.ANDROID_ID
+                            ) ?: ""
+                            val hwRaw = buildString {
+                                append(androidId).append('|')
+                                append(android.os.Build.BOARD).append('|')
+                                append(android.os.Build.BRAND).append('|')
+                                append(android.os.Build.DEVICE).append('|')
+                                append(android.os.Build.HARDWARE).append('|')
+                                append(android.os.Build.MANUFACTURER).append('|')
+                                append(android.os.Build.MODEL).append('|')
+                                append(android.os.Build.PRODUCT)
+                            }
+                            val digest = java.security.MessageDigest.getInstance("SHA-256")
+                                .digest(hwRaw.toByteArray(Charsets.UTF_8))
+                            val chars = CharArray(8)
+                            for (i in 0 until 8) {
+                                val bVal = digest[i].toInt() and 0xFF
+                                chars[i] = ENGINE_LIC_ALPHABET[bVal % ENGINE_LIC_ALPHABET.length]
+                            }
+                            jdrvHwDeviceId = "JID-${String(chars, 0, 4)}-${String(chars, 4, 4)}"
+                        } catch (_: Throwable) {}
+                    }
                     jdrvLicKey = formatted
                     jdrvLicActive = true
                     jdrvEngineMagic = 0x4A44
