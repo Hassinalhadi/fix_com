@@ -896,8 +896,15 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
                                 null
                             )
                             val pDev = b?.getString("jdrv_hw_device_id", "")?.trim() ?: ""
-                            if (pDev.isNotEmpty()) jdrvHwDeviceId = pDev
-                        } catch (_: Throwable) {}
+                            if (pDev.isNotEmpty()) {
+                                jdrvHwDeviceId = pDev
+                                DiagnosticLogger.logStep("OverlayActivate", "Resolved hwId from XposedService.getSettings: $pDev")
+                            } else {
+                                DiagnosticLogger.logWarn("OverlayActivate", "XposedService.getSettings returned empty hwId (bundleNull=${b == null})")
+                            }
+                        } catch (t: Throwable) {
+                            DiagnosticLogger.logWarn("OverlayActivate", "XposedService.getSettings failed: ${t.javaClass.simpleName}: ${t.message}")
+                        }
                     }
                     if (jdrvHwDeviceId.isBlank()) {
                         for (prefsName in listOf("sanedhook_settings", "jdrv_order_rank_prefs")) {
@@ -906,36 +913,11 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
                                     .getString("jdrv_hw_device_id", "")?.trim() ?: ""
                                 if (cached.isNotEmpty()) {
                                     jdrvHwDeviceId = cached
+                                    DiagnosticLogger.logStep("OverlayActivate", "Resolved hwId from $prefsName: $cached")
                                     break
                                 }
                             } catch (_: Throwable) {}
                         }
-                    }
-                    if (jdrvHwDeviceId.isBlank()) {
-                        try {
-                            val androidId = android.provider.Settings.Secure.getString(
-                                activity.contentResolver,
-                                android.provider.Settings.Secure.ANDROID_ID
-                            ) ?: ""
-                            val hwRaw = buildString {
-                                append(androidId).append('|')
-                                append(android.os.Build.BOARD).append('|')
-                                append(android.os.Build.BRAND).append('|')
-                                append(android.os.Build.DEVICE).append('|')
-                                append(android.os.Build.HARDWARE).append('|')
-                                append(android.os.Build.MANUFACTURER).append('|')
-                                append(android.os.Build.MODEL).append('|')
-                                append(android.os.Build.PRODUCT)
-                            }
-                            val digest = java.security.MessageDigest.getInstance("SHA-256")
-                                .digest(hwRaw.toByteArray(Charsets.UTF_8))
-                            val chars = CharArray(8)
-                            for (i in 0 until 8) {
-                                val bVal = digest[i].toInt() and 0xFF
-                                chars[i] = ENGINE_LIC_ALPHABET[bVal % ENGINE_LIC_ALPHABET.length]
-                            }
-                            jdrvHwDeviceId = "JID-${String(chars, 0, 4)}-${String(chars, 4, 4)}"
-                        } catch (_: Throwable) {}
                     }
                     val resolvedHwId = jdrvHwDeviceId
                     jdrvLicKey = formatted
@@ -967,6 +949,17 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
                         targetBtn.isEnabled = false
                         targetBtn.text = if (isAr) "⏳ جاري التحقق من السيرفر..." else "⏳ Verifying with server..."
                         val hwForLease = jdrvHwDeviceId.ifEmpty { resolvedHwId }.ifEmpty { prevHwId }
+                        if (hwForLease.isBlank()) {
+                            targetBtn.isEnabled = true
+                            targetBtn.text = if (isAr) "⚡ تفعيل المفتاح الآن" else "⚡ Activate Key Now"
+                            DiagnosticLogger.logWarn("OverlayActivate", "No module hwId synced yet; prompting user to open J-Driver once")
+                            android.widget.Toast.makeText(
+                                activity,
+                                if (isAr) "افتح تطبيق J-Driver مرة واحدة لمزامنة معرّف الجهاز" else "Open J-Driver once to sync your Device ID",
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                            return@setOnClickListener
+                        }
                         Thread {
                             val leaseOk = try {
                                 SignedLeaseManager.refreshLeaseSync(activity, formatted, hwForLease)
@@ -995,7 +988,7 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
                                     }
                                     DiagnosticLogger.logWarn(
                                         "OverlayActivate",
-                                        "Activation failed: reason=$reason, leaseOk=$leaseOk, guardOk=$guardOk, hwEmpty=${hwForLease.isEmpty()}"
+                                        "Activation failed: reason=$reason, leaseOk=$leaseOk, guardOk=$guardOk, hwId=$hwForLease"
                                     )
                                     jdrvLicKey = prevKey
                                     jdrvLicActive = prevAct
