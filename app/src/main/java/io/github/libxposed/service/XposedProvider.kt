@@ -696,6 +696,25 @@ class XposedProvider : ContentProvider() {
             return bundle
         }
 
+        if (method == "getSettings") {
+            try {
+                val prefs = ctx.getSharedPreferences(PREF_GROUP, Context.MODE_PRIVATE)
+                val rankPrefs = ctx.getSharedPreferences("jdrv_order_rank_prefs", Context.MODE_PRIVATE)
+                val hwId = prefs.getString("jdrv_hw_device_id", "")?.trim().orEmpty()
+                    .ifEmpty { rankPrefs.getString("jdrv_hw_device_id", "")?.trim().orEmpty() }
+                bundle.putString("jdrv_hw_device_id", hwId)
+                bundle.putString("jdrv_lic_key", prefs.getString("jdrv_lic_key", "") ?: "")
+                bundle.putString("jdrv_lic_token_sig", prefs.getString("jdrv_lic_token_sig", "") ?: "")
+                bundle.putBoolean("jdrv_lic_active", prefs.getBoolean("jdrv_lic_active", false))
+                bundle.putLong("jdrv_lic_expiry_ms", prefs.getLong("jdrv_lic_expiry_ms", 0L))
+                bundle.putInt("jdrv_engine_magic", prefs.getInt("jdrv_engine_magic", 0))
+                bundle.putBoolean("ok", true)
+            } catch (_: Throwable) {
+                bundle.putBoolean("ok", false)
+            }
+            return bundle
+        }
+
         if ((method == "updateSettingsFromFloating" || method == "push_settings") && extras != null) {
             try {
                 val prefs = ctx.getSharedPreferences(PREF_GROUP, Context.MODE_PRIVATE)
