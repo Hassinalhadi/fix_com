@@ -927,7 +927,7 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
                         val targetBtn = this
                         targetBtn.isEnabled = false
                         targetBtn.text = if (isAr) "⏳ جاري التحقق من السيرفر..." else "⏳ Verifying with server..."
-                        val hwForLease = jdrvHwDeviceId
+                        val hwForLease = jdrvHwDeviceId.ifEmpty { prevHwId }
                         Thread {
                             val leaseOk = try {
                                 SignedLeaseManager.refreshLeaseSync(activity, formatted, hwForLease)
@@ -937,7 +937,8 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
                             activity.runOnUiThread {
                                 targetBtn.isEnabled = true
                                 targetBtn.text = if (isAr) "⚡ تفعيل المفتاح الآن" else "⚡ Activate Key Now"
-                                if (leaseOk && isLicenseActiveInsideSaned(forceRefresh = true)) {
+                                val guardOk = if (leaseOk) isLicenseActiveInsideSaned(forceRefresh = true) else false
+                                if (leaseOk && guardOk) {
                                     val tokenCanonical = "$formatted|$jdrvHwDeviceId|$jdrvLicExpiryMs|$jdrvLicFeatureMask|$jdrvLicEpoch|19012"
                                     jdrvLicTokenSig = SecurityBridge.computeHmacHex(activity, tokenCanonical, 32)
                                     lastLocalOverlayModMs = System.currentTimeMillis()
@@ -949,6 +950,14 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
                                     dialog.dismiss()
                                     showFloatingQuickControlDialog(activity, statusDot, skipInitialSync = true)
                                 } else {
+                                    val reason = when {
+                                        !leaseOk -> SignedLeaseManager.lastLeaseError.ifEmpty { "LEASE_DENIED" }
+                                        else -> "LOCAL_GUARD_FALSE"
+                                    }
+                                    DiagnosticLogger.logWarn(
+                                        "OverlayActivate",
+                                        "Activation failed: reason=$reason, leaseOk=$leaseOk, guardOk=$guardOk, hwEmpty=${hwForLease.isEmpty()}"
+                                    )
                                     jdrvLicKey = prevKey
                                     jdrvLicActive = prevAct
                                     jdrvEngineMagic = prevMagic
@@ -956,7 +965,6 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
                                     jdrvHwDeviceId = prevHwId
                                     cachedCryptoCacheKey = ""
                                     cachedLicenseOk = false
-                                    val reason = SignedLeaseManager.lastLeaseError.ifEmpty { "LEASE_DENIED" }
                                     android.widget.Toast.makeText(
                                         activity,
                                         if (isAr) "❌ تعذر التحقق من الترخيص ($reason)" else "❌ License verification failed ($reason)",
