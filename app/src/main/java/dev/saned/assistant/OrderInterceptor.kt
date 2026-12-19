@@ -3680,7 +3680,7 @@ object OrderInterceptor {
                             DiagnosticLogger.logWarn("LogoutDiag", "SharedPrefs.Editor.clear() on '$prefFileName'$ctxSuffix | stack=$stack")
                             val nowRt = SystemClock.elapsedRealtime()
                             if (prefFileName.contains("stream", ignoreCase = true) &&
-                                (nowRt - lastLogoutGuardBlockRt < 5_000L)
+                                (nowRt - lastLogoutGuardBlockRt < 1_500L)
                             ) {
                                 val (canBlock, info) = shouldBlockAutoLogout()
                                 if (canBlock) {
@@ -3933,12 +3933,12 @@ object OrderInterceptor {
                                 if (desc.isNotEmpty()) {
                                     logoutCoroutineContext.set("$clsName.$methodName -> $desc")
                                 }
+                                val callerStack = Throwable().stackTrace.drop(1).take(10).joinToString(" <- ") { "${it.className}.${it.methodName}:${it.lineNumber}" }
                                 val (canBlockCoro, coroInfo) = shouldBlockAutoLogout()
                                 if (canBlockCoro) {
-                                    lastLogoutGuardBlockRt = SystemClock.elapsedRealtime()
                                     DiagnosticLogger.logWarn(
                                         "LogoutGuard",
-                                        "Aborted auto-logout coroutine $clsName.$methodName ($coroInfo)${if (desc.isNotEmpty()) " | $desc" else ""}"
+                                        "Aborted auto-logout coroutine $clsName.$methodName ($coroInfo)${if (desc.isNotEmpty()) " | $desc" else ""} | caller=$callerStack"
                                     )
                                     logoutCoroutineContext.set(prev)
                                     return Unit
