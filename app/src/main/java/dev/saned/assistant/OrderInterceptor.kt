@@ -1900,9 +1900,9 @@ object OrderInterceptor {
         try { hookInstrumentation(module) } catch (t: Throwable) { DiagnosticLogger.logError("hookInstrumentation", "Error", t) }
         try { hookCipher(module) } catch (t: Throwable) { DiagnosticLogger.logError("hookCipher", "Error", t) }
         try { hookOkHttp(module, classLoader) } catch (t: Throwable) { DiagnosticLogger.logError("hookOkHttp", "Error", t) }
-        // Keep SharedPrefs LogoutGuard active to prevent premature session wipes,
-        // while keeping hookLogoutNetworkDiagnostics disabled (fixes Home/Store/Map navigation issue).
-        try { hookSharedPrefsClearDiagnostics(module, classLoader) } catch (t: Throwable) { DiagnosticLogger.logError("LogoutDiag", "Error hooking SharedPrefs clear", t) }
+        // Both hookSharedPrefsClearDiagnostics and hookLogoutNetworkDiagnostics disabled
+        // to match the stable state (no J-Driver ANR / splash freeze and smooth navigation).
+        // try { hookSharedPrefsClearDiagnostics(module, classLoader) } catch (t: Throwable) { DiagnosticLogger.logError("LogoutDiag", "Error hooking SharedPrefs clear", t) }
         // try { hookLogoutNetworkDiagnostics(module, classLoader) } catch (t: Throwable) { DiagnosticLogger.logError("LogoutDiag", "Error hooking logout network diagnostics", t) }
         try { hookPassiveHttpHeaderBuilders(module, classLoader) } catch (t: Throwable) { DiagnosticLogger.logError("hookPassiveHeaders", "Error", t) }
         try { hookSharedPreferences(module, classLoader) } catch (t: Throwable) {}
