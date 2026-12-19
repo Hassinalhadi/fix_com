@@ -3933,16 +3933,8 @@ object OrderInterceptor {
                                 if (desc.isNotEmpty()) {
                                     logoutCoroutineContext.set("$clsName.$methodName -> $desc")
                                 }
-                                val callerStack = Throwable().stackTrace.drop(1).take(10).joinToString(" <- ") { "${it.className}.${it.methodName}:${it.lineNumber}" }
-                                val (canBlockCoro, coroInfo) = shouldBlockAutoLogout()
-                                if (canBlockCoro) {
-                                    DiagnosticLogger.logWarn(
-                                        "LogoutGuard",
-                                        "Aborted auto-logout coroutine $clsName.$methodName ($coroInfo)${if (desc.isNotEmpty()) " | $desc" else ""} | caller=$callerStack"
-                                    )
-                                    logoutCoroutineContext.set(prev)
-                                    return Unit
-                                }
+                                // Do NOT abort hhf$a.invokeSuspend / xa1$a.r outright; it breaks normal Home/tab lifecycle.
+                                // LogoutGuard enforces protection specifically at EditorImpl.clear() on SANED_PREFERENCES.xml.
                                 return try {
                                     chain.proceed()
                                 } finally {
