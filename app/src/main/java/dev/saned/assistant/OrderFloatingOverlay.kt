@@ -919,7 +919,17 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
                             } catch (_: Throwable) {}
                         }
                     }
-                    val resolvedHwId = jdrvHwDeviceId
+                    val resolvedHwId = jdrvHwDeviceId.trim().uppercase(Locale.US)
+                    if (resolvedHwId.isBlank()) {
+                        DiagnosticLogger.logWarn("OverlayActivate", "No module hwId synced yet; prompting user to open J-Driver once")
+                        android.widget.Toast.makeText(
+                            activity,
+                            if (isAr) "افتح تطبيق J-Driver مرة واحدة لمزامنة معرّف الجهاز" else "Open J-Driver once to sync your Device ID",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                        return@setOnClickListener
+                    }
+                    jdrvHwDeviceId = resolvedHwId
                     jdrvLicKey = formatted
                     jdrvLicActive = true
                     jdrvEngineMagic = 0x4A44
@@ -927,14 +937,7 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
                     jdrvRemoteAppEnabled = true
                     jdrvRemoteFloatingMenu = true
                     cachedCryptoCacheKey = ""
-                    var verifiedOk = verifyCryptographicKeyAndTokenInEngine()
-                    if (!verifiedOk && jdrvHwDeviceId.isNotEmpty()) {
-                        // In case jdrvHwDeviceId inside Saned had a stale/spoofed ANDROID_ID, test with empty devId fallback if HMAC tag6 & magic==0x4A44 are valid
-                        jdrvHwDeviceId = ""
-                        cachedCryptoCacheKey = ""
-                        verifiedOk = verifyCryptographicKeyAndTokenInEngine()
-                        if (!verifiedOk && prevHwId.isNotEmpty()) jdrvHwDeviceId = prevHwId
-                    }
+                    val verifiedOk = verifyCryptographicKeyAndTokenInEngine()
                     if (!verifiedOk) {
                         jdrvLicKey = prevKey
                         jdrvLicActive = prevAct
@@ -969,6 +972,10 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
                             activity.runOnUiThread {
                                 targetBtn.isEnabled = true
                                 targetBtn.text = if (isAr) "⚡ تفعيل المفتاح الآن" else "⚡ Activate Key Now"
+                                if (leaseOk && jdrvHwDeviceId.isBlank() && hwForLease.isNotBlank()) {
+                                    jdrvHwDeviceId = hwForLease
+                                    cachedCryptoCacheKey = ""
+                                }
                                 val guardOk = if (leaseOk) isLicenseActiveInsideSaned(forceRefresh = true) else false
                                 if (leaseOk && guardOk) {
                                     val tokenCanonical = "$formatted|$jdrvHwDeviceId|$jdrvLicExpiryMs|$jdrvLicFeatureMask|$jdrvLicEpoch|19012"
@@ -984,7 +991,7 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
                                 } else {
                                     val reason = when {
                                         !leaseOk -> SignedLeaseManager.lastLeaseError.ifEmpty { "LEASE_DENIED" }
-                                        else -> "LOCAL_GUARD_FALSE"
+                                        else -> lastLocalGuardFailReason.ifEmpty { "LOCAL_GUARD_FALSE" }
                                     }
                                     DiagnosticLogger.logWarn(
                                         "OverlayActivate",
@@ -1067,12 +1074,29 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
                     try {
                         val devId = jdrvHwDeviceId.trim().uppercase(Locale.US).ifEmpty {
                             try {
-                                val aid = android.provider.Settings.Secure.getString(activity.contentResolver, android.provider.Settings.Secure.ANDROID_ID) ?: ""
-                                val digest = java.security.MessageDigest.getInstance("SHA-256").digest(("JDRV_HW_V1:$aid:${android.os.Build.BOARD}:${android.os.Build.MODEL}").toByteArray(Charsets.UTF_8))
-                                val alpha = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-                                val ch = CharArray(8) { idx -> alpha[(digest[idx].toInt() and 0xFF) % alpha.length] }
-                                "JID-" + String(ch, 0, 4) + "-" + String(ch, 4, 4)
-                            } catch (_: Throwable) { SecurityBridge.getImmutableHardwareTrialId() }
+                                val b = activity.contentResolver.call(
+                                    android.net.Uri.parse("content://dev.jing.sanedhook.XposedService"),
+                                    "getSettings",
+                                    null,
+                                    null
+                                )
+                                b?.getString("jdrv_hw_device_id", "")?.trim()?.uppercase(Locale.US).orEmpty()
+                            } catch (_: Throwable) { "" }
+                        }.ifEmpty {
+                            var cached = ""
+                            for (prefsName in listOf("sanedhook_settings", "jdrv_order_rank_prefs")) {
+                                try {
+                                    val c = activity.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+                                        .getString("jdrv_hw_device_id", "")?.trim()?.uppercase(Locale.US).orEmpty()
+                                    if (c.isNotEmpty()) {
+                                        cached = c
+                                        break
+                                    }
+                                } catch (_: Throwable) {}
+                            }
+                            cached
+                        }.ifEmpty {
+                            if (isAr) "غير متزامن - افتح J-Driver" else "Not synced - open J-Driver"
                         }
                         val waMsg = if (isAr) "مرحباً، أريد شراء مفتاح J-Driver\nDevice ID: $devId" else "Hi, I need to buy a J-Driver key\nDevice ID: $devId"
                         val uri = android.net.Uri.parse("https://api.whatsapp.com/send?phone=917275844786&text=" + android.net.Uri.encode(waMsg))
