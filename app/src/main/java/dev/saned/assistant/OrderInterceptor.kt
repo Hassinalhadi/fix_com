@@ -5299,6 +5299,9 @@ object OrderInterceptor {
                                 }
                                 break
                             } catch (t: Throwable) {
+                                if (t is java.net.SocketTimeoutException) {
+                                    markEdgeIpTimedOut(t.message)
+                                }
                                 lastErrCodeAtom.compareAndSet(0, -1)
                                 lastErrBodyRef.set(t.message ?: t.javaClass.simpleName)
                                 DiagnosticLogger.logError("DirectApi", "$action #$orderIdNum [attempt#$attempt] network exception", t)
@@ -6570,6 +6573,21 @@ object OrderInterceptor {
         }
     }
     @Volatile internal var pinnedSanedEdgeAddrs: List<java.net.InetAddress> = emptyList()
+    private val deadEdgeIpCooldownUntilRt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    internal fun markEdgeIpTimedOut(errMsg: String?) {
+        if (errMsg.isNullOrBlank()) return
+        val m = Regex("/(\\d{1,3}(?:\\.\\d{1,3}){3})").find(errMsg) ?: return
+        val ip = m.groupValues[1]
+        if (ip == "192.0.0.2" || ip.startsWith("127.")) return
+        val until = SystemClock.elapsedRealtime() + 15_000L
+        deadEdgeIpCooldownUntilRt[ip] = until
+        val cur = pinnedSanedEdgeAddrs
+        if (cur.any { it.hostAddress == ip }) {
+            pinnedSanedEdgeAddrs = cur.filterNot { it.hostAddress == ip }
+            DiagnosticLogger.logWarn("FastEdge", "Evicted timed-out edge IP $ip for 15s (remaining=${pinnedSanedEdgeAddrs.size})")
+        }
+    }
     @Volatile internal var lastEdgeProbeRt: Long = 0L
     @Volatile internal var lastObservedCfPop: String = ""
     @Volatile internal var lastObservedNonVpnNetHandle: Long = -1L
@@ -6880,10 +6898,16 @@ object OrderInterceptor {
                         val isSaned = hostname.contains("saned.io", ignoreCase = true) || hostname.contains("jahez.net", ignoreCase = true)
                         val sysAll = try { okhttp3.Dns.SYSTEM.lookup(hostname) } catch (_: Throwable) { emptyList() }
                         val v6Fallback = sysAll.filterIsInstance<java.net.Inet6Address>()
+                        val nowCooldownRt = SystemClock.elapsedRealtime()
+                        fun applyCooldown(list: List<java.net.InetAddress>): List<java.net.InetAddress> {
+                            if (deadEdgeIpCooldownUntilRt.isEmpty()) return list
+                            val healthy = list.filter { (deadEdgeIpCooldownUntilRt[it.hostAddress] ?: 0L) <= nowCooldownRt }
+                            return healthy.ifEmpty { list }
+                        }
                         if (isSaned && pinnedSanedEdgeAddrs.isNotEmpty()) {
                             val fallbackV4 = sysAll.filterIsInstance<java.net.Inet4Address>()
                             // Prefer pinned IPv4 (-RUH) first, keep other IPv4 + IPv6 (for 192.0.0.2 CLAT networks) as fallback
-                            val combined = (pinnedSanedEdgeAddrs + fallbackV4 + v6Fallback).distinctBy { it.hostAddress }
+                            val combined = applyCooldown((pinnedSanedEdgeAddrs + fallbackV4 + v6Fallback).distinctBy { it.hostAddress })
                             if (combined.isNotEmpty()) return combined
                         }
                         val nowRt = SystemClock.elapsedRealtime()
@@ -6893,7 +6917,7 @@ object OrderInterceptor {
                         // Prefer IPv4 first for lowest latency, but keep IPv6 fallback so CLAT/464XLAT (192.0.0.2) never times out
                         val v4Only = sysAll.filterIsInstance<java.net.Inet4Address>()
                         val resolved = if (isSaned) {
-                            (v4Only.ifEmpty { resolveSaudiEdgeIpsViaDoh(hostname) } + v6Fallback).distinctBy { it.hostAddress }
+                            applyCooldown((v4Only.ifEmpty { resolveSaudiEdgeIpsViaDoh(hostname) } + v6Fallback).distinctBy { it.hostAddress })
                         } else {
                             (v4Only + v6Fallback).ifEmpty { sysAll }.distinctBy { it.hostAddress }
                         }
