@@ -316,32 +316,36 @@ fun OrderInterceptor.isLicenseActiveInsideSaned(forceRefresh: Boolean = false): 
     return res
 }
 
+@Volatile internal var lastLocalGuardFailReason: String = ""
+
 internal fun OrderInterceptor.computeLicenseActiveInsideSanedSlow(): Boolean {
     val ctx = appContext ?: currentActivity
-    if (!jdrvRemoteAppEnabled || !verifyOfficialModuleApkSignature()) return false
-    if (SecurityBridge.isImmortalKillLocked(ctx, jdrvHwDeviceId, jdrvLicKey, jdrvLicEpoch)) return false
-    if (!jdrvLicActive || jdrvEngineMagic != 0x4A44 || jdrvLicKey.isBlank()) return false
-    if (jdrvLicExpiryMs > 0L && !SecurityBridge.isAutoTimeEnabled(ctx)) return false
+    if (!jdrvRemoteAppEnabled) { lastLocalGuardFailReason = "REMOTE_DISABLED"; return false }
+    if (!verifyOfficialModuleApkSignature()) { lastLocalGuardFailReason = "APK_SIG_FAIL"; return false }
+    if (SecurityBridge.isImmortalKillLocked(ctx, jdrvHwDeviceId, jdrvLicKey, jdrvLicEpoch)) { lastLocalGuardFailReason = "KILL_LOCKED"; return false }
+    if (!jdrvLicActive || jdrvEngineMagic != 0x4A44 || jdrvLicKey.isBlank()) { lastLocalGuardFailReason = "STATE_INVALID(act=$jdrvLicActive,mag=$jdrvEngineMagic)"; return false }
+    if (jdrvLicExpiryMs > 0L && !SecurityBridge.isAutoTimeEnabled(ctx)) { lastLocalGuardFailReason = "AUTO_TIME_OFF"; return false }
     val nowMs = SecurityBridge.trustedNowMs(ctx)
     if (jdrvLicEpoch == 1 && jdrvTrialLedgerEntry.isNotEmpty() && SecurityBridge.isOneDayTrialKey(ctx, jdrvLicKey, jdrvHwDeviceId)) {
         val savedTrialTs = jdrvTrialLedgerEntry.split("|").getOrNull(2)?.toLongOrNull() ?: 0L
-        if (savedTrialTs == 1700000000001L) return false
-        if (savedTrialTs > 1700000000000L && nowMs > savedTrialTs + 1440L * 60_000L) return false
+        if (savedTrialTs == 1700000000001L) { lastLocalGuardFailReason = "TRIAL_LOCKED"; return false }
+        if (savedTrialTs > 1700000000000L && nowMs > savedTrialTs + 1440L * 60_000L) { lastLocalGuardFailReason = "TRIAL_EXPIRED"; return false }
     }
-    if (jdrvLicExpiryMs > 0L && nowMs > jdrvLicExpiryMs) return false
-    if (!SignedLeaseManager.isLeaseActive(ctx, jdrvLicKey, jdrvHwDeviceId)) return false
+    if (jdrvLicExpiryMs > 0L && nowMs > jdrvLicExpiryMs) { lastLocalGuardFailReason = "KEY_EXPIRED"; return false }
+    if (!SignedLeaseManager.isLeaseActive(ctx, jdrvLicKey, jdrvHwDeviceId)) { lastLocalGuardFailReason = "LEASE_INACTIVE(${SignedLeaseManager.lastLeaseError.ifEmpty { "NONE" }})"; return false }
     val ok = verifyCryptographicKeyAndTokenInEngine()
-    if (ok && jdrvLicExpiryMs > 0L) {
+    if (!ok) { lastLocalGuardFailReason = "CRYPTO_VERIFY_FAIL"; return false }
+    lastLocalGuardFailReason = ""
+    if (jdrvLicExpiryMs > 0L) {
         val remMs = jdrvLicExpiryMs - nowMs
         if (remMs in 1L..86_400_000L && lastWarnedExpiryMsInSaned != jdrvLicExpiryMs) {
             lastWarnedExpiryMsInSaned = jdrvLicExpiryMs
-            val ctx = appContext ?: currentActivity
             if (ctx != null) {
                 NotificationHelper.showLicenseExpiryWarningNotification(ctx, jdrvLicExpiryMs, remMs)
             }
         }
     }
-    return ok
+    return true
 }
 
 fun OrderInterceptor.isAutoAcceptFeatureAllowed(): Boolean =
