@@ -6878,22 +6878,24 @@ object OrderInterceptor {
                 override fun lookup(hostname: String): List<java.net.InetAddress> {
                     return try {
                         val isSaned = hostname.contains("saned.io", ignoreCase = true) || hostname.contains("jahez.net", ignoreCase = true)
+                        val sysAll = try { okhttp3.Dns.SYSTEM.lookup(hostname) } catch (_: Throwable) { emptyList() }
+                        val v6Fallback = sysAll.filterIsInstance<java.net.Inet6Address>()
                         if (isSaned && pinnedSanedEdgeAddrs.isNotEmpty()) {
-                            val fallbackV4 = try { okhttp3.Dns.SYSTEM.lookup(hostname).filterIsInstance<java.net.Inet4Address>() } catch (_: Throwable) { emptyList() }
-                            val combined = (pinnedSanedEdgeAddrs + fallbackV4).distinctBy { it.hostAddress }
+                            val fallbackV4 = sysAll.filterIsInstance<java.net.Inet4Address>()
+                            // Prefer pinned IPv4 (-RUH) first, keep other IPv4 + IPv6 (for 192.0.0.2 CLAT networks) as fallback
+                            val combined = (pinnedSanedEdgeAddrs + fallbackV4 + v6Fallback).distinctBy { it.hostAddress }
                             if (combined.isNotEmpty()) return combined
                         }
                         val nowRt = SystemClock.elapsedRealtime()
                         if (isSaned && cachedSanedAddrs.isNotEmpty() && (nowRt - lastDnsResolveRt) < 120_000L) {
-                            return cachedSanedAddrs
+                            return (cachedSanedAddrs + v6Fallback).distinctBy { it.hostAddress }
                         }
-                        val sysAll = try { okhttp3.Dns.SYSTEM.lookup(hostname) } catch (_: Throwable) { emptyList() }
-                        // Strictly IPv4-only for saned.io / jahez.net so carrier IPv6 or Private DNS AAAA never routes to Marseille (-MRS)
+                        // Prefer IPv4 first for lowest latency, but keep IPv6 fallback so CLAT/464XLAT (192.0.0.2) never times out
                         val v4Only = sysAll.filterIsInstance<java.net.Inet4Address>()
                         val resolved = if (isSaned) {
-                            v4Only.ifEmpty { resolveSaudiEdgeIpsViaDoh(hostname) }
+                            (v4Only.ifEmpty { resolveSaudiEdgeIpsViaDoh(hostname) } + v6Fallback).distinctBy { it.hostAddress }
                         } else {
-                            v4Only.ifEmpty { sysAll }
+                            (v4Only + v6Fallback).ifEmpty { sysAll }.distinctBy { it.hostAddress }
                         }
                         if (isSaned && resolved.isNotEmpty()) {
                             cachedSanedAddrs = resolved
