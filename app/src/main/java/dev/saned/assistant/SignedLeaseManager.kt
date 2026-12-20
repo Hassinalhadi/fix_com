@@ -46,7 +46,7 @@ object SignedLeaseManager {
 
     private val isRefreshing = AtomicBoolean(false)
     @Volatile private var lastAttemptRt: Long = 0L
-    @Volatile private var restoreAttempted: Boolean = false
+    @Volatile private var lastRestoreKeyPair: String = ""
 
     private val leaseClient: OkHttpClient by lazy {
         val builder = OkHttpClient.Builder()
@@ -72,9 +72,12 @@ object SignedLeaseManager {
     fun isLeaseActive(ctx: Context?, licenseKey: String = "", deviceId: String = ""): Boolean {
         if (!isServerEnforced()) return true
         val nowRt = SystemClock.elapsedRealtime()
-        if (!leaseActive && !restoreAttempted && ctx != null && licenseKey.isNotBlank() && deviceId.isNotBlank()) {
-            restoreAttempted = true
-            tryRestorePersistedLease(ctx, licenseKey, deviceId)
+        if (!leaseActive && ctx != null && licenseKey.isNotBlank() && deviceId.isNotBlank()) {
+            val pairKey = "${licenseKey.trim().uppercase(Locale.US)}|${deviceId.trim().uppercase(Locale.US)}"
+            if (pairKey != lastRestoreKeyPair) {
+                lastRestoreKeyPair = pairKey
+                tryRestorePersistedLease(ctx, licenseKey, deviceId)
+            }
         }
         if (leaseActive && leaseFetchedRt > 0L && leaseServerTs > 0L && leaseExpMs > leaseServerTs) {
             val elapsedSinceFetch = (nowRt - leaseFetchedRt).coerceAtLeast(0L)
