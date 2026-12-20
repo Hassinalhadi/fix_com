@@ -1015,9 +1015,15 @@ fun OrderInterceptor.readExactJahezEncryptedPrefs(context: Context) {
     }
     if (tinkConfirmedEmpty && !hasLiveProcessToken) {
         sanedPrefsConfirmedEmpty = true
+        // Match my-saned stability: never wipe a still-valid, non-expired Saned JWT just because
+        // ENCRYPTED_SANED_PREFERENCES temporarily has 0 Tink entries on process start.
         if (cachedAuthToken.isNotEmpty()) {
-            DiagnosticLogger.logWarn("LogoutDiag", "ENCRYPTED_SANED_PREFERENCES empty (xmlLen=$encXmlLen) -> clearing stale cachedAuthToken & XposedProvider token")
-            clearPersistedToken()
+            val claims = inspectJwtClaims(cachedAuthToken)
+            val stillValid = claims != null && claims.isSanedDriverToken && !claims.isExpired
+            if (!stillValid) {
+                DiagnosticLogger.logWarn("LogoutDiag", "ENCRYPTED_SANED_PREFERENCES empty & cached JWT expired/invalid -> clearing cachedAuthToken")
+                clearPersistedToken()
+            }
         }
     }
 }
