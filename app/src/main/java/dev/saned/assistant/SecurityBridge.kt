@@ -995,8 +995,12 @@ object SecurityBridge {
     }
 
     private fun evaluateImmortalKillLockedUncached(ctx: Context?, myDevId: String, activeKey: String, keyEpoch: Int): Boolean {
-        if (isHostsOrFirewallTampered(ctx)) return true
-        if (consecutiveSelectiveBlocks.get() >= 3L) return true
+        if (isHostsOrFirewallTampered(ctx)) {
+            DiagnosticLogger.logWarn("KillGuard", "KILL_LOCKED reason=HOSTS_OR_SPOOF")
+            return true
+        }
+        // Do NOT kill an active valid license on transient mobile network timeouts to control URLs.
+        // The SignedLeaseManager ECDSA lease already enforces real expiration/revocation fail-closed.
         val candidates = ArrayList<String>()
         val activeCtx = resolveSafeContext(ctx)
         if (activeCtx != null) {
@@ -1046,7 +1050,10 @@ object SecurityBridge {
                     val rtNow = SystemClock.elapsedRealtime()
                     val rtHb = lastCtrlHandshakeElapsedMs.get()
                     if (nowMs - lastHbMs > HEARTBEAT_MAX_ONLINE_TTL_MS && (rtHb == 0L || rtNow - rtHb > HEARTBEAT_MAX_ONLINE_TTL_MS)) {
-                        if (consecutiveSelectiveBlocks.get() >= 1L) return true
+                        if (consecutiveSelectiveBlocks.get() >= 10L) {
+                            DiagnosticLogger.logWarn("KillGuard", "KILL_LOCKED reason=HB_TTL_BLOCKS_${consecutiveSelectiveBlocks.get()}")
+                            return true
+                        }
                     }
                 }
             } catch (_: Throwable) {}
