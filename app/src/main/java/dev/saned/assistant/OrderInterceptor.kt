@@ -4742,7 +4742,7 @@ object OrderInterceptor {
             try { syncSettings() } catch (_: Throwable) {}
         }
         if (!isLicenseActiveInsideSaned() || !jdrvRemoteAutoAccept || (jdrvLicFeatureMask and 1) == 0) {
-            return "MANUAL" to "License inactive or remote stop"
+            return "MANUAL" to "License inactive or remote stop (${lastLocalGuardFailReason.ifEmpty { "UNKNOWN" }})"
         }
         if (!isMasterRunning) {
             return "MANUAL" to "Master switch off"
