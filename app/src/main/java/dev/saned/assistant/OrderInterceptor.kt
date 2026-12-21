@@ -2767,7 +2767,8 @@ object OrderInterceptor {
         }
 
         val navSig = "$idStr:$rawStatus:${String.format(Locale.US, "%.4f,%.4f->%.4f,%.4f", effPickupLat, effPickupLng, effDestLat, effDestLng)}:$posAddr"
-        if (loggedNavOrderKeys.add(navSig)) {
+        val isDeliveredHist = rawStatus.contains("DELIVERED", ignoreCase = true) || rawStatus.contains("CANCEL", ignoreCase = true)
+        if (!isDeliveredHist && loggedNavOrderKeys.add(navSig)) {
             DiagnosticLogger.logStep(
                 "NavLog",
                 "SQLite dispatches_db #$idStr (ref=$refStr) status=[$rawStatus] foodPrice=$effectiveFoodPrice payMethod=$effectivePayMethod: pickup=($effPickupLat,$effPickupLng) -> customer=($effDestLat,$effDestLng) custDist=${String.format(Locale.US, "%.2f", calcCustDist)}km addr='${posAddr.ifEmpty { "Location on map" }}'"
@@ -5150,9 +5151,9 @@ object OrderInterceptor {
                 val lastErrCodeAtom = AtomicInteger(0)
                 val lastErrBodyRef = AtomicReference<String>("")
                 val lastDiagMetaRef = AtomicReference<String>("")
-                // Force A16_4STREAM (4 parallel staggered streams: 0/6/14/24ms) for ACCEPT even on Android 17
-                val useA17Engine = false
-                val streamCount = if (isAccept) 4 else 1
+                // Use single clean A17 stream (0ms overhead, no 4-stream contention or false already-accepted warnings)
+                val useA17Engine = true
+                val streamCount = 1
                 val doneLatch = CountDownLatch(1)
                 val finishedStreams = AtomicInteger(0)
 
@@ -6935,27 +6936,25 @@ object OrderInterceptor {
                 }
             }
 
+            // Match my-saned clean OkHttp config: system DNS, default socketFactory, 15s ping, 2500ms timeouts
             OkHttpClient.Builder()
-                .socketFactory(createBypassVpnSocketFactory())
                 .sslSocketFactory(sslSocketFactory, trustAllCerts[0] as X509TrustManager)
                 .hostnameVerifier { _, _ -> true }
-                .dns(fastIpv4Dns)
                 .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
-                .pingInterval(3, TimeUnit.SECONDS)
+                .pingInterval(15, TimeUnit.SECONDS)
                 .retryOnConnectionFailure(true)
-                .connectTimeout(1600, TimeUnit.MILLISECONDS)
-                .readTimeout(1600, TimeUnit.MILLISECONDS)
-                .writeTimeout(1600, TimeUnit.MILLISECONDS)
+                .connectTimeout(2500, TimeUnit.MILLISECONDS)
+                .readTimeout(2500, TimeUnit.MILLISECONDS)
+                .writeTimeout(2500, TimeUnit.MILLISECONDS)
                 .build()
         } catch (_: Throwable) {
             OkHttpClient.Builder()
-                .socketFactory(createBypassVpnSocketFactory())
                 .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
-                .pingInterval(3, TimeUnit.SECONDS)
+                .pingInterval(15, TimeUnit.SECONDS)
                 .retryOnConnectionFailure(true)
-                .connectTimeout(1600, TimeUnit.MILLISECONDS)
-                .readTimeout(1600, TimeUnit.MILLISECONDS)
-                .writeTimeout(1600, TimeUnit.MILLISECONDS)
+                .connectTimeout(2500, TimeUnit.MILLISECONDS)
+                .readTimeout(2500, TimeUnit.MILLISECONDS)
+                .writeTimeout(2500, TimeUnit.MILLISECONDS)
                 .build()
         }
     }
