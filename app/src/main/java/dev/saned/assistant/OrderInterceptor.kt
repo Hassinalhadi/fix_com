@@ -1900,10 +1900,9 @@ object OrderInterceptor {
         try { hookInstrumentation(module) } catch (t: Throwable) { DiagnosticLogger.logError("hookInstrumentation", "Error", t) }
         try { hookCipher(module) } catch (t: Throwable) { DiagnosticLogger.logError("hookCipher", "Error", t) }
         try { hookOkHttp(module, classLoader) } catch (t: Throwable) { DiagnosticLogger.logError("hookOkHttp", "Error", t) }
-        // Both hookSharedPrefsClearDiagnostics and hookLogoutNetworkDiagnostics disabled
-        // to match the stable state (no J-Driver ANR / splash freeze and smooth navigation).
-        // try { hookSharedPrefsClearDiagnostics(module, classLoader) } catch (t: Throwable) { DiagnosticLogger.logError("LogoutDiag", "Error hooking SharedPrefs clear", t) }
-        // try { hookLogoutNetworkDiagnostics(module, classLoader) } catch (t: Throwable) { DiagnosticLogger.logError("LogoutDiag", "Error hooking logout network diagnostics", t) }
+        // Old heavy hooks remain disabled to prevent ANR / navigation drops.
+        // Lightweight read-only, rate-limited spy logs ONLY 401/403 HTTP codes and SANED_PREFERENCES.clear().
+        try { hookLiteLogoutSpy(module) } catch (_: Throwable) {}
         try { hookPassiveHttpHeaderBuilders(module, classLoader) } catch (t: Throwable) { DiagnosticLogger.logError("hookPassiveHeaders", "Error", t) }
         try { hookSharedPreferences(module, classLoader) } catch (t: Throwable) {}
         try { hookSanedLiteMode(module, classLoader) } catch (_: Throwable) {}
@@ -3652,6 +3651,68 @@ object OrderInterceptor {
             else -> "real_401s=$err401s"
         }
         return false to reason
+    }
+
+    private val liteLogoutSpyLastLogMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    internal fun hookLiteLogoutSpy(module: XposedModule) {
+        // 1. Read-only SharedPreferences.Editor.clear() watcher ONLY for ENCRYPTED_SANED_PREFERENCES / SANED_PREFERENCES
+        try {
+            val editorCls = Class.forName("android.app.SharedPreferencesImpl\$EditorImpl")
+            val mClear = editorCls.getDeclaredMethod("clear")
+            val outerField = editorCls.getDeclaredField("this\$0").apply { isAccessible = true }
+            val fileField = Class.forName("android.app.SharedPreferencesImpl").getDeclaredField("mFile").apply { isAccessible = true }
+            module.hook(mClear).intercept(object : XposedInterface.Hooker {
+                override fun intercept(chain: XposedInterface.Chain): Any? {
+                    try {
+                        val ed = chain.thisObject
+                        val prefsObj = ed?.let { outerField.get(it) }
+                        val prefName = (prefsObj?.let { fileField.get(it) } as? File)?.name.orEmpty()
+                        if (prefName.contains("SANED_PREFERENCES", ignoreCase = true)) {
+                            val now = SystemClock.elapsedRealtime()
+                            val last = liteLogoutSpyLastLogMs[prefName] ?: 0L
+                            if (now - last >= 5_000L) {
+                                liteLogoutSpyLastLogMs[prefName] = now
+                                val caller = Throwable().stackTrace
+                                    .drop(1)
+                                    .filterNot { it.className.startsWith("dev.saned.") || it.className.startsWith("org.matrix.") }
+                                    .take(5)
+                                    .joinToString(" <- ") { "${it.className}.${it.methodName}:${it.lineNumber}" }
+                                DiagnosticLogger.logWarn("LogoutSpy", "clear() on '$prefName' | caller=$caller")
+                            }
+                        }
+                    } catch (_: Throwable) {}
+                    return chain.proceed()
+                }
+            })
+        } catch (_: Throwable) {}
+
+        // 2. Read-only HttpURLConnection 401/403 watcher (never blocks or alters response)
+        try {
+            val hucCls = Class.forName("java.net.HttpURLConnection")
+            val mCode = hucCls.getDeclaredMethod("getResponseCode")
+            module.hook(mCode).intercept(object : XposedInterface.Hooker {
+                override fun intercept(chain: XposedInterface.Chain): Any? {
+                    val res = chain.proceed()
+                    val code = (res as? Int) ?: return res
+                    if (code == 401 || code == 403) {
+                        try {
+                            val conn = chain.thisObject as? java.net.HttpURLConnection
+                            val url = conn?.url?.toString().orEmpty()
+                            val host = conn?.url?.host.orEmpty()
+                            val key = "$host:$code"
+                            val now = SystemClock.elapsedRealtime()
+                            val last = liteLogoutSpyLastLogMs[key] ?: 0L
+                            if (now - last >= 10_000L) {
+                                liteLogoutSpyLastLogMs[key] = now
+                                DiagnosticLogger.logWarn("LogoutSpy", "HTTP $code on ${url.take(140)}")
+                            }
+                        } catch (_: Throwable) {}
+                    }
+                    return res
+                }
+            })
+        } catch (_: Throwable) {}
     }
 
     internal fun hookSharedPrefsClearDiagnostics(module: XposedModule, classLoader: ClassLoader) {
