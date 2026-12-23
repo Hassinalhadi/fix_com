@@ -3676,7 +3676,7 @@ object OrderInterceptor {
                                 val caller = Throwable().stackTrace
                                     .drop(1)
                                     .filterNot { it.className.startsWith("dev.saned.") || it.className.startsWith("org.matrix.") }
-                                    .take(5)
+                                    .take(10)
                                     .joinToString(" <- ") { "${it.className}.${it.methodName}:${it.lineNumber}" }
                                 DiagnosticLogger.logWarn("LogoutSpy", "clear() on '$prefName' | caller=$caller")
                             }
