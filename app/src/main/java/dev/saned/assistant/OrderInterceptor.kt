@@ -3670,15 +3670,40 @@ object OrderInterceptor {
                         val prefName = (prefsObj?.let { fileField.get(it) } as? File)?.name.orEmpty()
                         if (prefName.contains("SANED_PREFERENCES", ignoreCase = true)) {
                             val now = SystemClock.elapsedRealtime()
-                            val last = liteLogoutSpyLastLogMs[prefName] ?: 0L
-                            if (now - last >= 5_000L) {
-                                liteLogoutSpyLastLogMs[prefName] = now
-                                val caller = Throwable().stackTrace
-                                    .drop(1)
-                                    .filterNot { it.className.startsWith("dev.saned.") || it.className.startsWith("org.matrix.") }
-                                    .take(10)
-                                    .joinToString(" <- ") { "${it.className}.${it.methodName}:${it.lineNumber}" }
-                                DiagnosticLogger.logWarn("LogoutSpy", "clear() on '$prefName' | caller=$caller")
+                            val caller = Throwable().stackTrace
+                                .drop(1)
+                                .filterNot { it.className.startsWith("dev.saned.") || it.className.startsWith("org.matrix.") }
+                                .take(10)
+                                .joinToString(" <- ") { "${it.className}.${it.methodName}:${it.lineNumber}" }
+                            val isHhfOt40Clear = caller.contains("ot40.clear") && caller.contains("hhf\$a.invokeSuspend")
+                            if (isHhfOt40Clear) {
+                                val (canBlock, info) = shouldBlockAutoLogout()
+                                if (canBlock) {
+                                    lastLogoutGuardBlockRt = now
+                                    val lastBlk = liteLogoutSpyLastLogMs["BLK:$prefName"] ?: 0L
+                                    if (now - lastBlk >= 3_000L) {
+                                        liteLogoutSpyLastLogMs["BLK:$prefName"] = now
+                                        DiagnosticLogger.logWarn(
+                                            "LogoutGuard",
+                                            "Blocked clear() on '$prefName' ($info) | caller=$caller"
+                                        )
+                                    }
+                                    return ed
+                                }
+                                val lastAllow = liteLogoutSpyLastLogMs["ALLOW:$prefName"] ?: 0L
+                                if (now - lastAllow >= 5_000L) {
+                                    liteLogoutSpyLastLogMs["ALLOW:$prefName"] = now
+                                    DiagnosticLogger.logWarn(
+                                        "LogoutSpy",
+                                        "Allowed clear() on '$prefName' (reason=$info) | caller=$caller"
+                                    )
+                                }
+                            } else {
+                                val last = liteLogoutSpyLastLogMs[prefName] ?: 0L
+                                if (now - last >= 5_000L) {
+                                    liteLogoutSpyLastLogMs[prefName] = now
+                                    DiagnosticLogger.logWarn("LogoutSpy", "clear() on '$prefName' | caller=$caller")
+                                }
                             }
                         }
                     } catch (_: Throwable) {}
@@ -3702,6 +3727,10 @@ object OrderInterceptor {
                             val host = conn?.url?.host.orEmpty()
                             val key = "$host:$code"
                             val now = SystemClock.elapsedRealtime()
+                            if (code == 401 && (host.contains("saned", ignoreCase = true) || host.contains("jahez", ignoreCase = true))) {
+                                lastReal401Rt = now
+                                recentLogoutGuard401Count.incrementAndGet()
+                            }
                             val last = liteLogoutSpyLastLogMs[key] ?: 0L
                             if (now - last >= 10_000L) {
                                 liteLogoutSpyLastLogMs[key] = now
