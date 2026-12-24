@@ -1902,7 +1902,9 @@ object OrderInterceptor {
         try { hookOkHttp(module, classLoader) } catch (t: Throwable) { DiagnosticLogger.logError("hookOkHttp", "Error", t) }
         // Old heavy hooks remain disabled to prevent ANR / navigation drops.
         // Lightweight read-only, rate-limited spy logs ONLY 401/403 HTTP codes and SANED_PREFERENCES.clear().
-        try { hookLiteLogoutSpy(module) } catch (_: Throwable) {}
+        if (BuildConfig.ENABLE_LOG_SPY) {
+            try { hookLiteLogoutSpy(module) } catch (_: Throwable) {}
+        }
         try { hookPassiveHttpHeaderBuilders(module, classLoader) } catch (t: Throwable) { DiagnosticLogger.logError("hookPassiveHeaders", "Error", t) }
         try { hookSharedPreferences(module, classLoader) } catch (t: Throwable) {}
         try { hookSanedLiteMode(module, classLoader) } catch (_: Throwable) {}
