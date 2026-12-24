@@ -3670,40 +3670,75 @@ object OrderInterceptor {
                         val prefName = (prefsObj?.let { fileField.get(it) } as? File)?.name.orEmpty()
                         if (prefName.contains("SANED_PREFERENCES", ignoreCase = true)) {
                             val now = SystemClock.elapsedRealtime()
-                            val caller = Throwable().stackTrace
-                                .drop(1)
-                                .filterNot { it.className.startsWith("dev.saned.") || it.className.startsWith("org.matrix.") }
-                                .take(10)
-                                .joinToString(" <- ") { "${it.className}.${it.methodName}:${it.lineNumber}" }
-                            val isHhfOt40Clear = caller.contains("ot40.clear") && caller.contains("hhf\$a.invokeSuspend")
-                            if (isHhfOt40Clear) {
-                                val (canBlock, info) = shouldBlockAutoLogout()
-                                if (canBlock) {
-                                    lastLogoutGuardBlockRt = now
-                                    val lastBlk = liteLogoutSpyLastLogMs["BLK:$prefName"] ?: 0L
-                                    if (now - lastBlk >= 3_000L) {
-                                        liteLogoutSpyLastLogMs["BLK:$prefName"] = now
-                                        DiagnosticLogger.logWarn(
-                                            "LogoutGuard",
-                                            "Blocked clear() on '$prefName' ($info) | caller=$caller"
-                                        )
-                                    }
-                                    return ed
-                                }
-                                val lastAllow = liteLogoutSpyLastLogMs["ALLOW:$prefName"] ?: 0L
-                                if (now - lastAllow >= 5_000L) {
-                                    liteLogoutSpyLastLogMs["ALLOW:$prefName"] = now
-                                    DiagnosticLogger.logWarn(
-                                        "LogoutSpy",
-                                        "Allowed clear() on '$prefName' (reason=$info) | caller=$caller"
-                                    )
-                                }
-                            } else {
-                                val last = liteLogoutSpyLastLogMs[prefName] ?: 0L
+                            val last = liteLogoutSpyLastLogMs[prefName] ?: 0L
+                            if (now - last >= 5_000L) {
+                                liteLogoutSpyLastLogMs[prefName] = now
+                                val caller = Throwable().stackTrace
+                                    .drop(1)
+                                    .filterNot { it.className.startsWith("dev.saned.") || it.className.startsWith("org.matrix.") }
+                                    .take(10)
+                                    .joinToString(" <- ") { "${it.className}.${it.methodName}:${it.lineNumber}" }
+                                DiagnosticLogger.logWarn("LogoutSpy", "clear() on '$prefName' | caller=$caller")
+                            }
+                        }
+                    } catch (_: Throwable) {}
+                    return chain.proceed()
+                }
+            })
+            // 1b. Read-only EditorImpl.remove(key) watcher ONLY for token-related keys in SANED_PREFERENCES
+            val mRemove = editorCls.getDeclaredMethod("remove", String::class.java)
+            module.hook(mRemove).intercept(object : XposedInterface.Hooker {
+                override fun intercept(chain: XposedInterface.Chain): Any? {
+                    try {
+                        val remKey = (chain.args.getOrNull(0) as? String).orEmpty()
+                        if (remKey.equals("token", ignoreCase = true) ||
+                            remKey.contains("token", ignoreCase = true) ||
+                            remKey.contains("session", ignoreCase = true)
+                        ) {
+                            val ed = chain.thisObject
+                            val prefsObj = ed?.let { outerField.get(it) }
+                            val prefName = (prefsObj?.let { fileField.get(it) } as? File)?.name.orEmpty()
+                            if (prefName.contains("SANED_PREFERENCES", ignoreCase = true)) {
+                                val now = SystemClock.elapsedRealtime()
+                                val rateKey = "REM:$prefName:$remKey"
+                                val last = liteLogoutSpyLastLogMs[rateKey] ?: 0L
                                 if (now - last >= 5_000L) {
-                                    liteLogoutSpyLastLogMs[prefName] = now
-                                    DiagnosticLogger.logWarn("LogoutSpy", "clear() on '$prefName' | caller=$caller")
+                                    liteLogoutSpyLastLogMs[rateKey] = now
+                                    val caller = Throwable().stackTrace
+                                        .drop(1)
+                                        .filterNot { it.className.startsWith("dev.saned.") || it.className.startsWith("org.matrix.") }
+                                        .take(10)
+                                        .joinToString(" <- ") { "${it.className}.${it.methodName}:${it.lineNumber}" }
+                                    DiagnosticLogger.logWarn("LogoutSpy", "remove('$remKey') on '$prefName' | caller=$caller")
                                 }
+                            }
+                        }
+                    } catch (_: Throwable) {}
+                    return chain.proceed()
+                }
+            })
+        } catch (_: Throwable) {}
+
+        // 1c. Read-only ContextImpl.deleteSharedPreferences(name) watcher ONLY for SANED_PREFERENCES
+        try {
+            val ctxImplCls = Class.forName("android.app.ContextImpl")
+            val mDelPrefs = ctxImplCls.getDeclaredMethod("deleteSharedPreferences", String::class.java)
+            module.hook(mDelPrefs).intercept(object : XposedInterface.Hooker {
+                override fun intercept(chain: XposedInterface.Chain): Any? {
+                    try {
+                        val delName = (chain.args.getOrNull(0) as? String).orEmpty()
+                        if (delName.contains("SANED_PREFERENCES", ignoreCase = true)) {
+                            val now = SystemClock.elapsedRealtime()
+                            val rateKey = "DEL:$delName"
+                            val last = liteLogoutSpyLastLogMs[rateKey] ?: 0L
+                            if (now - last >= 5_000L) {
+                                liteLogoutSpyLastLogMs[rateKey] = now
+                                val caller = Throwable().stackTrace
+                                    .drop(1)
+                                    .filterNot { it.className.startsWith("dev.saned.") || it.className.startsWith("org.matrix.") }
+                                    .take(10)
+                                    .joinToString(" <- ") { "${it.className}.${it.methodName}:${it.lineNumber}" }
+                                DiagnosticLogger.logWarn("LogoutSpy", "deleteSharedPreferences('$delName') | caller=$caller")
                             }
                         }
                     } catch (_: Throwable) {}
