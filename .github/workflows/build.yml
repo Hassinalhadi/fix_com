@@ -86,22 +86,30 @@ jobs:
         with:
           gradle-version: '8.5'
 
-      - name: Build Signed Release APKs (J-Driver & KeyGen)
-        run: gradle :app:assembleRelease :keygen:assembleRelease --build-cache --parallel --stacktrace
+      - name: Build Signed Release APKs (Clean, Diag & KeyGen)
+        run: gradle :app:assembleCleanRelease :app:assembleDiagRelease :keygen:assembleRelease --build-cache --parallel --stacktrace
 
       - name: Prepare Release APKs
         run: |
-          APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          CLEAN_APK_PATH=$(find app/build/outputs/apk/clean/release -name "*.apk" | head -n 1)
+          DIAG_APK_PATH=$(find app/build/outputs/apk/diag/release -name "*.apk" | head -n 1)
           KEYGEN_APK_PATH=$(find keygen/build/outputs/apk/release -name "*.apk" | head -n 1)
-          cp "$APK_PATH" J-Driver-PRO-Release.apk
+          cp "$CLEAN_APK_PATH" J-Driver-PRO-Release.apk
+          cp "$DIAG_APK_PATH" J-Driver-PRO-Diag.apk
           cp "$KEYGEN_APK_PATH" J-Driver-KeyGen-Admin.apk
-          ls -lh J-Driver-PRO-Release.apk J-Driver-KeyGen-Admin.apk
+          ls -lh J-Driver-PRO-Release.apk J-Driver-PRO-Diag.apk J-Driver-KeyGen-Admin.apk
 
-      - name: Upload J-Driver PRO APK
+      - name: Upload J-Driver PRO Clean APK
         uses: actions/upload-artifact@v4
         with:
           name: J-Driver-PRO-APK
           path: J-Driver-PRO-Release.apk
+
+      - name: Upload J-Driver PRO Diag APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: J-Driver-PRO-DIAG-APK
+          path: J-Driver-PRO-Diag.apk
 
       - name: Upload J-Driver KeyGen Admin APK
         uses: actions/upload-artifact@v4
@@ -123,6 +131,7 @@ jobs:
             - جميع إصلاحات الأداء والسلاسة وحفظ زر `Floating Hold-Accept` وتزامن المسار مدمجة مباشرة في الكود المصدري.
           files: |
             J-Driver-PRO-Release.apk
+            J-Driver-PRO-Diag.apk
             J-Driver-KeyGen-Admin.apk
           draft: false
           prerelease: false
