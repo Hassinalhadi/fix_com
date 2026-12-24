@@ -19,6 +19,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     composeOptions {
@@ -31,6 +32,19 @@ android {
             storePassword = "JDriverPro2026!"
             keyAlias = "jdriver_official"
             keyPassword = "JDriverPro2026!"
+        }
+    }
+
+    flavorDimensions += "mode"
+    productFlavors {
+        create("clean") {
+            dimension = "mode"
+            buildConfigField("boolean", "ENABLE_LOG_SPY", "false")
+        }
+        create("diag") {
+            dimension = "mode"
+            versionNameSuffix = "-DIAG"
+            buildConfigField("boolean", "ENABLE_LOG_SPY", "true")
         }
     }
 
