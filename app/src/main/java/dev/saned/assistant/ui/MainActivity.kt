@@ -1,5 +1,7 @@
 package dev.saned.assistant.ui
 
+import dev.saned.assistant.BuildConfig
+
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.ComposeView
@@ -587,7 +589,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     internal fun switchTab(rawTabIndex: Int) {
-        val tabIndex = rawTabIndex
+        val tabIndex = if (!BuildConfig.ENABLE_LOG_SPY && rawTabIndex == 2) 0 else rawTabIndex
         currentTab = tabIndex
         composeSelectedTab.intValue = tabIndex
         tabOrdersView.visibility = if (tabIndex == 0) View.VISIBLE else View.GONE
@@ -606,7 +608,7 @@ class MainActivity : AppCompatActivity() {
         navLogsLabel.setTextColor(Color.parseColor(if (tabIndex == 2) "#0284C7" else "#38BDF8"))
 
         if (tabIndex == 0) refreshOrdersLogUI()
-        if (tabIndex == 2) refreshDiagLogsUI(force = true)
+        if (BuildConfig.ENABLE_LOG_SPY && tabIndex == 2) refreshDiagLogsUI(force = true)
         if (::mapWebView.isInitialized) {
             if (tabIndex == 3) {
                 try {
