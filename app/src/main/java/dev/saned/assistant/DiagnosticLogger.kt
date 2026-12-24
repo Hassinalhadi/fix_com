@@ -44,6 +44,7 @@ object DiagnosticLogger {
 
     @JvmStatic
     fun getRecentLogsBatchText(maxLines: Int = 120): String {
+        if (!BuildConfig.ENABLE_LOG_SPY) return ""
         synchronized(recentRamLines) {
             if (recentRamLines.isEmpty()) return ""
             val list = recentRamLines.toList()
@@ -121,6 +122,7 @@ object DiagnosticLogger {
     }
 
     private fun deliverLogLineSync(level: String, section: String, message: String, t: Throwable? = null, maxTraceLines: Int = 14, callTimeMs: Long = System.currentTimeMillis()) {
+        if (!BuildConfig.ENABLE_LOG_SPY) return
         try {
             val timeStr = SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date(callTimeMs))
             val errSuffix = if (t != null) {
@@ -179,6 +181,7 @@ object DiagnosticLogger {
     }
 
     private fun dispatchLogAsync(level: String, section: String, message: String, t: Throwable? = null) {
+        if (!BuildConfig.ENABLE_LOG_SPY) return
         val nowMs = System.currentTimeMillis()
         logExecutor.execute {
             deliverLogLineSync(level, section, message, t, maxTraceLines = 14, callTimeMs = nowMs)
@@ -198,6 +201,7 @@ object DiagnosticLogger {
     }
 
     fun logCrash(threadName: String, t: Throwable) {
+        if (!BuildConfig.ENABLE_LOG_SPY) return
         deliverLogLineSync("CRASH", "Thread:$threadName", "Uncaught exception", t, maxTraceLines = 24)
     }
 }
