@@ -68,6 +68,8 @@ class MainActivity : AppCompatActivity() {
     internal lateinit var tabMapView: ScrollView
     internal lateinit var tabSettingsView: ScrollView
     internal lateinit var tabLogsView: ScrollView
+    internal lateinit var tabZoneView: FrameLayout
+    internal lateinit var zoneMapWebView: WebView
     internal lateinit var navMapBtn: LinearLayout
     internal lateinit var navMapIconBg: TextView
     internal lateinit var navMapLabel: TextView
@@ -413,11 +415,13 @@ class MainActivity : AppCompatActivity() {
         tabMapView = buildMapTabView()
         tabSettingsView = buildSettingsTabView()
         tabLogsView = buildLogsTabView()
+        tabZoneView = buildZoneTabView()
 
         contentFrame.addView(tabOrdersView)
         contentFrame.addView(tabMapView)
         contentFrame.addView(tabSettingsView)
         contentFrame.addView(tabLogsView)
+        contentFrame.addView(tabZoneView)
         rootContainer.addView(contentFrame)
 
         // ================= BOTTOM NAVIGATION BAR (LARGE ONE-HANDED THUMB TARGETS) =================
@@ -596,6 +600,7 @@ class MainActivity : AppCompatActivity() {
         tabSettingsView.visibility = if (tabIndex == 1) View.VISIBLE else View.GONE
         tabLogsView.visibility = if (tabIndex == 2) View.VISIBLE else View.GONE
         tabMapView.visibility = if (tabIndex == 3) View.VISIBLE else View.GONE
+        tabZoneView.visibility = if (tabIndex == 4) View.VISIBLE else View.GONE
 
         navOrdersIconBg.background = if (tabIndex == 0) roundedBg("#EDE9FE", 18f) else null
         navMapIconBg.background = if (tabIndex == 3) roundedBg("#D1FAE5", 18f) else null
@@ -620,6 +625,20 @@ class MainActivity : AppCompatActivity() {
                 try {
                     mapWebView.onPause()
                     mapWebView.pauseTimers()
+                } catch (_: Throwable) {}
+            }
+        }
+        if (::zoneMapWebView.isInitialized) {
+            if (tabIndex == 4) {
+                try {
+                    zoneMapWebView.resumeTimers()
+                    zoneMapWebView.onResume()
+                } catch (_: Throwable) {}
+                zoneMapWebView.evaluateJavascript("if(window.invalidateZoneMapSize) window.invalidateZoneMapSize();", null)
+            } else {
+                try {
+                    zoneMapWebView.onPause()
+                    zoneMapWebView.pauseTimers()
                 } catch (_: Throwable) {}
             }
         }
