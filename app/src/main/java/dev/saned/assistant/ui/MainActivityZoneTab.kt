@@ -35,7 +35,7 @@ internal fun MainActivity.buildZoneTabView(): FrameLayout {
             databaseEnabled = true
             useWideViewPort = true
             loadWithOverviewMode = true
-            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             cacheMode = WebSettings.LOAD_DEFAULT
         }
         webChromeClient = WebChromeClient()
@@ -186,9 +186,8 @@ internal fun MainActivity.buildZoneTabView(): FrameLayout {
                     zoomControl: true
                 });
 
-                L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-                    maxZoom: 19,
-                    subdomains: 'abcd'
+                L.tileLayer('https://mt1.google.com/vt/lyrs=m&hl=$mapLang&x={x}&y={y}&z={z}', {
+                    maxZoom: 20
                 }).addTo(map);
 
                 window.invalidateZoneMapSize = function() {
