@@ -51,6 +51,7 @@ internal fun MainActivity.buildZoneTabView(): FrameLayout {
             <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
             <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
             <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+            <script src="https://unpkg.com/leaflet-rotate@0.6.2/dist/leaflet-rotate.js"></script>
             <style>
                 html, body, #zmap {
                     margin: 0;
@@ -183,10 +184,17 @@ internal fun MainActivity.buildZoneTabView(): FrameLayout {
                 var map = L.map('zmap', {
                     center: [initLat, initLng],
                     zoom: 13,
-                    zoomControl: true
+                    zoomControl: true,
+                    rotate: true,
+                    touchRotate: true,
+                    rotateControl: { closeOnZeroBearing: true, visualizePitch: false },
+                    bearing: 0
                 });
 
-                L.tileLayer('https://mt1.google.com/vt/lyrs=m&hl=$mapLang&x={x}&y={y}&z={z}', {
+                L.tileLayer('https://mt{s}.google.com/vt/lyrs=m&hl=$mapLang&x={x}&y={y}&z={z}', {
+                    subdomains: ['0', '1', '2', '3'],
+                    updateWhenIdle: true,
+                    keepBuffer: 2,
                     maxZoom: 20
                 }).addTo(map);
 
