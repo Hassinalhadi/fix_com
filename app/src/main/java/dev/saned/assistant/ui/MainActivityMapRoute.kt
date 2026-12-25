@@ -500,6 +500,7 @@ internal fun MainActivity.createLocationMapCard(parentScroll: ScrollView? = null
 
     mapWebView = WebView(this).apply {
         setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        settings.cacheMode = WebSettings.LOAD_DEFAULT
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.databaseEnabled = true
@@ -1755,6 +1756,7 @@ internal fun MainActivity.setupGoogleMapWebView() {
             <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
             <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
             <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+            <script src="https://unpkg.com/leaflet-rotate@0.6.2/dist/leaflet-rotate.js"></script>
             <style>
                 body, html, #map { margin: 0; padding: 0; width: 100%; height: 100%; font-family: sans-serif; background: #e5e3df; }
                 .gmap-badge {
@@ -1797,17 +1799,17 @@ internal fun MainActivity.setupGoogleMapWebView() {
                 var clickMode = 'teleport';
                 var googleApiKey = '$gMapsKey';
 
-                var map = L.map('map', { zoomControl: true, doubleClickZoom: false }).setView([pt1Lat, pt1Lng], 14);
+                var map = L.map('map', { zoomControl: true, doubleClickZoom: false, rotate: true, touchRotate: true, rotateControl: { closeOnZeroBearing: true, visualizePitch: false }, bearing: 0 }).setView([pt1Lat, pt1Lng], 14);
 
-                var googleRoadmap = L.tileLayer('https://mt1.google.com/vt/lyrs=m&hl=$mapLang&x={x}&y={y}&z={z}', {
+                var googleRoadmap = L.tileLayer('https://mt{s}.google.com/vt/lyrs=m&hl=$mapLang&x={x}&y={y}&z={z}', { subdomains: ['0','1','2','3'], updateWhenIdle: true, keepBuffer: 2,
                     maxZoom: 21,
                     attribution: 'Google Maps'
                 });
-                var googleHybrid = L.tileLayer('https://mt1.google.com/vt/lyrs=y&hl=$mapLang&x={x}&y={y}&z={z}', {
+                var googleHybrid = L.tileLayer('https://mt{s}.google.com/vt/lyrs=y&hl=$mapLang&x={x}&y={y}&z={z}', { subdomains: ['0','1','2','3'], updateWhenIdle: true, keepBuffer: 2,
                     maxZoom: 21,
                     attribution: 'Google Satellite'
                 });
-                var googleTraffic = L.tileLayer('https://mt1.google.com/vt/lyrs=m,traffic&hl=$mapLang&x={x}&y={y}&z={z}', {
+                var googleTraffic = L.tileLayer('https://mt{s}.google.com/vt/lyrs=m,traffic&hl=$mapLang&x={x}&y={y}&z={z}', { subdomains: ['0','1','2','3'], updateWhenIdle: true, keepBuffer: 2,
                     maxZoom: 21,
                     attribution: 'Google Traffic'
                 });
