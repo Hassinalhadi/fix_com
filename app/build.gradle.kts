@@ -28,10 +28,16 @@ android {
 
     signingConfigs {
         create("officialRelease") {
-            storeFile = rootProject.file("jdriver_release.keystore")
-            storePassword = "JDriverPro2026!"
-            keyAlias = "jdriver_official"
-            keyPassword = "JDriverPro2026!"
+            val ksPath = System.getenv("JDRIVER_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+            val ksPass = System.getenv("JDRIVER_STORE_PASSWORD")?.takeIf { it.isNotBlank() }
+            val kAlias = System.getenv("JDRIVER_KEY_ALIAS")?.takeIf { it.isNotBlank() }
+            val kPass = System.getenv("JDRIVER_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+            if (ksPath != null && ksPass != null && kAlias != null && kPass != null) {
+                storeFile = file(ksPath)
+                storePassword = ksPass
+                keyAlias = kAlias
+                keyPassword = kPass
+            }
         }
     }
 
@@ -52,12 +58,12 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = false
-            signingConfig = signingConfigs.getByName("officialRelease")
+            signingConfig = signingConfigs.getByName("officialRelease").takeIf { it.storeFile != null }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
         debug {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("officialRelease")
+            signingConfig = signingConfigs.getByName("officialRelease").takeIf { it.storeFile != null }
         }
     }
 
