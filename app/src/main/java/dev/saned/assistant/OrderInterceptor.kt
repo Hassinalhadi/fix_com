@@ -145,6 +145,62 @@ object OrderInterceptor {
 
     @Volatile var minOrderPrice: Double = 0.0
     @Volatile var maxDistToRestaurant: Double = 0.0
+    @Volatile var zoneFilterMode: String = "DISTANCE" // "DISTANCE" | "ZONE" | "BOTH"
+    @Volatile var zonePickupEnabled: Boolean = false
+    @Volatile var zoneDropoffEnabled: Boolean = false
+    @Volatile var zonePickupPolygonsJson: String = "[]"
+    @Volatile var zoneDropoffPolygonsJson: String = "[]"
+    @Volatile var zonePickupPolygons: List<List<DoubleArray>> = emptyList()
+    @Volatile var zoneDropoffPolygons: List<List<DoubleArray>> = emptyList()
+
+    internal fun parseZonePolygons(json: String): List<List<DoubleArray>> {
+        if (json.isBlank() || json == "[]") return emptyList()
+        return try {
+            val out = mutableListOf<List<DoubleArray>>()
+            val arr = org.json.JSONArray(json)
+            for (i in 0 until arr.length()) {
+                val polyArr = arr.optJSONArray(i) ?: continue
+                if (polyArr.length() < 3) continue
+                val poly = mutableListOf<DoubleArray>()
+                for (j in 0 until polyArr.length()) {
+                    val pt = polyArr.optJSONArray(j) ?: continue
+                    val lat = pt.optDouble(0, Double.NaN)
+                    val lng = pt.optDouble(1, Double.NaN)
+                    if (!lat.isNaN() && !lng.isNaN() && (lat != 0.0 || lng != 0.0)) {
+                        poly.add(doubleArrayOf(lat, lng))
+                    }
+                }
+                if (poly.size >= 3) out.add(poly)
+            }
+            out
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    private fun isPointInPolygon(lat: Double, lng: Double, poly: List<DoubleArray>): Boolean {
+        if (poly.size < 3) return false
+        var inside = false
+        var j = poly.size - 1
+        for (i in poly.indices) {
+            val yi = poly[i][0]
+            val xi = poly[i][1]
+            val yj = poly[j][0]
+            val xj = poly[j][1]
+            val intersect = ((yi > lat) != (yj > lat)) &&
+                (lng < (xj - xi) * (lat - yi) / ((yj - yi).let { if (it == 0.0) 1e-12 else it }) + xi)
+            if (intersect) inside = !inside
+            j = i
+        }
+        return inside
+    }
+
+    private fun isPointInAnyPolygon(lat: Double, lng: Double, polys: List<List<DoubleArray>>): Boolean {
+        for (poly in polys) {
+            if (isPointInPolygon(lat, lng, poly)) return true
+        }
+        return false
+    }
     @Volatile var maxDistCustomer: Double = 0.0
     @Volatile var isExtraOrderEnabled: Boolean = false
     @Volatile var maxOrdersLimit: Int = 2
@@ -4865,7 +4921,15 @@ object OrderInterceptor {
         return activeCount
     }
 
-    fun evaluateOrderDecision(price: Double, distRest: Double, distCust: Double): Pair<String, String> {
+    fun evaluateOrderDecision(
+        price: Double,
+        distRest: Double,
+        distCust: Double,
+        pickupLat: Double = 0.0,
+        pickupLng: Double = 0.0,
+        destLat: Double = 0.0,
+        destLng: Double = 0.0
+    ): Pair<String, String> {
         if (!jdrvLicActive || jdrvLicKey.isBlank() || jdrvEngineMagic != 0x4A44) {
             try { syncSettings() } catch (_: Throwable) {}
         }
@@ -4891,28 +4955,54 @@ object OrderInterceptor {
                 failedReasons.add("Price ($fmtP SAR) < min ($minOrderPrice SAR)")
             }
         }
+        val useDistGate = (zoneFilterMode != "ZONE")
+        val useZoneGate = (zoneFilterMode != "DISTANCE")
+
         // Truncate distances to 1 decimal place to match Saned's IncomingDispatchActivity UI display (e.g., 1.73 km displays as 1.7 km on screen)
         val uiDistRest = if (distRest > 0.0) (kotlin.math.floor((distRest + 1e-9) * 10.0) / 10.0) else 0.0
         val uiDistCust = if (distCust > 0.0) (kotlin.math.floor((distCust + 1e-9) * 10.0) / 10.0) else 0.0
 
-        if (maxDistToRestaurant > 0.0) {
-            if (distRest <= 0.0) {
-                if (!LocationEngine.isFixLocationUnknownEnabled) {
-                    failedReasons.add("location unknown")
+        if (useDistGate) {
+            if (maxDistToRestaurant > 0.0) {
+                if (distRest <= 0.0) {
+                    if (!LocationEngine.isFixLocationUnknownEnabled) {
+                        failedReasons.add("location unknown")
+                    }
+                } else if (uiDistRest > maxDistToRestaurant + 1e-6) {
+                    val fmtD = String.format(Locale.US, "%.2f", distRest)
+                    failedReasons.add("Pickup distance ($fmtD km / UI $uiDistRest km) > max ($maxDistToRestaurant km)")
                 }
-            } else if (uiDistRest > maxDistToRestaurant + 1e-6) {
-                val fmtD = String.format(Locale.US, "%.2f", distRest)
-                failedReasons.add("Pickup distance ($fmtD km / UI $uiDistRest km) > max ($maxDistToRestaurant km)")
+            }
+            if (maxDistCustomer > 0.0) {
+                if (distCust <= 0.0) {
+                    if (!LocationEngine.isFixLocationUnknownEnabled) {
+                        if (!failedReasons.contains("location unknown")) failedReasons.add("location unknown")
+                    }
+                } else if (uiDistCust > maxDistCustomer + 1e-6) {
+                    val fmtC = String.format(Locale.US, "%.2f", distCust)
+                    failedReasons.add("Drop-off distance ($fmtC km / UI $uiDistCust km) > max ($maxDistCustomer km)")
+                }
             }
         }
-        if (maxDistCustomer > 0.0) {
-            if (distCust <= 0.0) {
-                if (!LocationEngine.isFixLocationUnknownEnabled) {
-                    if (!failedReasons.contains("location unknown")) failedReasons.add("location unknown")
+
+        if (useZoneGate) {
+            if (zonePickupEnabled && zonePickupPolygons.isNotEmpty()) {
+                if (pickupLat != 0.0 && pickupLng != 0.0) {
+                    if (!isPointInAnyPolygon(pickupLat, pickupLng, zonePickupPolygons)) {
+                        failedReasons.add("Pickup outside drawn zone")
+                    }
+                } else if (!LocationEngine.isFixLocationUnknownEnabled) {
+                    failedReasons.add("pickup coords unknown")
                 }
-            } else if (uiDistCust > maxDistCustomer + 1e-6) {
-                val fmtC = String.format(Locale.US, "%.2f", distCust)
-                failedReasons.add("Drop-off distance ($fmtC km / UI $uiDistCust km) > max ($maxDistCustomer km)")
+            }
+            if (zoneDropoffEnabled && zoneDropoffPolygons.isNotEmpty()) {
+                if (destLat != 0.0 && destLng != 0.0) {
+                    if (!isPointInAnyPolygon(destLat, destLng, zoneDropoffPolygons)) {
+                        failedReasons.add("Drop-off outside drawn zone")
+                    }
+                } else if (!LocationEngine.isFixLocationUnknownEnabled) {
+                    failedReasons.add("drop-off coords unknown")
+                }
             }
         }
 
@@ -4930,8 +5020,13 @@ object OrderInterceptor {
             return "DRY_RUN" to "All gates passed (Dry-Run)"
         }
 
-        if (isAutoAccept && maxDistToRestaurant <= 0.0 && maxDistCustomer <= 0.0) {
-            return "MANUAL" to "Auto-accept blocked: set Pickup or Customer distance first"
+        val hasActiveDistGate = (zoneFilterMode != "ZONE") && (maxDistToRestaurant > 0.0 || maxDistCustomer > 0.0)
+        val hasActiveZoneGate = (zoneFilterMode != "DISTANCE") && (
+            (zonePickupEnabled && zonePickupPolygons.isNotEmpty()) ||
+            (zoneDropoffEnabled && zoneDropoffPolygons.isNotEmpty())
+        )
+        if (isAutoAccept && !hasActiveDistGate && !hasActiveZoneGate) {
+            return "MANUAL" to "Auto-accept blocked: set distance limit or draw & enable a zone first"
         }
 
         return if (isAutoAccept) {
@@ -4990,7 +5085,7 @@ object OrderInterceptor {
             }
         }
 
-        val (action, reason) = evaluateOrderDecision(price, dist, custDist)
+        val (action, reason) = evaluateOrderDecision(price, dist, custDist, pickupLat, pickupLng, destLat, destLng)
 
         if (orderIdInt != 0) {
             val wasInBg = isStayInBackground && !isDryRun && isAppInBackground()
