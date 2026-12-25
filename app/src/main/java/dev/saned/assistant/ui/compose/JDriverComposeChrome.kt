@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.List
 import androidx.compose.material.icons.rounded.Place
@@ -246,6 +247,25 @@ fun JDriverBottomNavBar(
                         selectedIconColor = Color(0xFFD97706),
                         selectedTextColor = Color(0xFFD97706),
                         indicatorColor = Color(0xFFFEF3C7),
+                        unselectedIconColor = Color(0xFF64748B),
+                        unselectedTextColor = Color(0xFF64748B)
+                    )
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 4,
+                    onClick = { onSelectTab(4) },
+                    icon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                    label = {
+                        Text(
+                            text = "Zone",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
+                    },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = Color(0xFF7C3AED),
+                        selectedTextColor = Color(0xFF7C3AED),
+                        indicatorColor = Color(0xFFEDE9FE),
                         unselectedIconColor = Color(0xFF64748B),
                         unselectedTextColor = Color(0xFF64748B)
                     )
