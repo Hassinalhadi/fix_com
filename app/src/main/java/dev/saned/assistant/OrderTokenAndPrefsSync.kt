@@ -120,6 +120,11 @@ fun OrderInterceptor.applySettingsFromIntent(intent: Intent) {
     minOrderPrice = intent.getDoubleExtra("min_price", minOrderPrice)
     maxDistToRestaurant = intent.getDoubleExtra("max_dist_rest", maxDistToRestaurant)
     maxDistCustomer = intent.getDoubleExtra("max_dist_cust", maxDistCustomer)
+    intent.getStringExtra("zone_filter_mode")?.let { zoneFilterMode = it.uppercase() }
+    zonePickupEnabled = intent.getBooleanExtra("zone_pickup_enabled", zonePickupEnabled)
+    zoneDropoffEnabled = intent.getBooleanExtra("zone_dropoff_enabled", zoneDropoffEnabled)
+    intent.getStringExtra("zone_pickup_polygons")?.let { if (it != zonePickupPolygonsJson) { zonePickupPolygonsJson = it; zonePickupPolygons = parseZonePolygons(it) } }
+    intent.getStringExtra("zone_dropoff_polygons")?.let { if (it != zoneDropoffPolygonsJson) { zoneDropoffPolygonsJson = it; zoneDropoffPolygons = parseZonePolygons(it) } }
     isExtraOrderEnabled = intent.getBooleanExtra("extra_order_enabled", isExtraOrderEnabled)
     maxOrdersLimit = if (isExtraOrderEnabled) 3 else intent.getIntExtra("max_orders_limit", 2).coerceIn(2, 3)
     try {
@@ -231,6 +236,11 @@ internal fun OrderInterceptor.loadFallbackConfigFile() {
             minOrderPrice = json.optDouble("min_price", minOrderPrice)
             maxDistToRestaurant = json.optDouble("max_dist_rest", maxDistToRestaurant)
             maxDistCustomer = json.optDouble("max_dist_cust", maxDistCustomer)
+            json.optString("zone_filter_mode", zoneFilterMode).takeIf { it.isNotBlank() }?.let { zoneFilterMode = it.uppercase() }
+            zonePickupEnabled = json.optBoolean("zone_pickup_enabled", zonePickupEnabled)
+            zoneDropoffEnabled = json.optBoolean("zone_dropoff_enabled", zoneDropoffEnabled)
+            if (json.has("zone_pickup_polygons")) { val zp = json.optString("zone_pickup_polygons", "[]"); if (zp != zonePickupPolygonsJson) { zonePickupPolygonsJson = zp; zonePickupPolygons = parseZonePolygons(zp) } }
+            if (json.has("zone_dropoff_polygons")) { val zd = json.optString("zone_dropoff_polygons", "[]"); if (zd != zoneDropoffPolygonsJson) { zoneDropoffPolygonsJson = zd; zoneDropoffPolygons = parseZonePolygons(zd) } }
             isExtraOrderEnabled = json.optBoolean("extra_order_enabled", isExtraOrderEnabled)
             maxOrdersLimit = if (isExtraOrderEnabled) 3 else json.optInt("max_orders_limit", 2).coerceIn(2, 3)
             val fbKeepLocalLic = (!json.optBoolean("jdrv_lic_active", false) && jdrvLicActive && jdrvEngineMagic == 0x4A44 && jdrvLicKey.isNotBlank())
@@ -339,6 +349,11 @@ internal fun OrderInterceptor.applyPrefsSnapshot(p: SharedPreferences) {
     minOrderPrice = readDoubleFromPrefs(p, "min_price", "min_order_price", minOrderPrice)
     maxDistToRestaurant = readDoubleFromPrefs(p, "max_dist_rest", "max_dist_to_restaurant", maxDistToRestaurant)
     maxDistCustomer = readDoubleFromPrefs(p, "max_dist_cust", "max_dist_restaurant_to_customer", maxDistCustomer)
+    p.getString("zone_filter_mode", null)?.takeIf { it.isNotBlank() }?.let { zoneFilterMode = it.uppercase() }
+    if (p.contains("zone_pickup_enabled")) zonePickupEnabled = p.getBoolean("zone_pickup_enabled", zonePickupEnabled)
+    if (p.contains("zone_dropoff_enabled")) zoneDropoffEnabled = p.getBoolean("zone_dropoff_enabled", zoneDropoffEnabled)
+    p.getString("zone_pickup_polygons", null)?.let { if (it != zonePickupPolygonsJson) { zonePickupPolygonsJson = it; zonePickupPolygons = parseZonePolygons(it) } }
+    p.getString("zone_dropoff_polygons", null)?.let { if (it != zoneDropoffPolygonsJson) { zoneDropoffPolygonsJson = it; zoneDropoffPolygons = parseZonePolygons(it) } }
     val pMax = p.all["max_orders_limit_str"]?.toString()?.toIntOrNull()
         ?: (p.all["max_orders_limit"] as? Int) ?: 0
     isExtraOrderEnabled = p.getBoolean("extra_order_enabled", pMax >= 3)
@@ -512,6 +527,11 @@ fun OrderInterceptor.syncSettings(resolver: ContentResolver? = null) {
                     minOrderPrice = readDoubleFromBundle(bundle, "min_price", "min_order_price", minOrderPrice)
                     maxDistToRestaurant = readDoubleFromBundle(bundle, "max_dist_rest", "max_dist_to_restaurant", maxDistToRestaurant)
                     maxDistCustomer = readDoubleFromBundle(bundle, "max_dist_cust", "max_dist_restaurant_to_customer", maxDistCustomer)
+                    bundle.getString("zone_filter_mode")?.takeIf { it.isNotBlank() }?.let { zoneFilterMode = it.uppercase() }
+                    if (bundle.containsKey("zone_pickup_enabled")) zonePickupEnabled = bundle.getBoolean("zone_pickup_enabled", zonePickupEnabled)
+                    if (bundle.containsKey("zone_dropoff_enabled")) zoneDropoffEnabled = bundle.getBoolean("zone_dropoff_enabled", zoneDropoffEnabled)
+                    bundle.getString("zone_pickup_polygons")?.let { if (it != zonePickupPolygonsJson) { zonePickupPolygonsJson = it; zonePickupPolygons = parseZonePolygons(it) } }
+                    bundle.getString("zone_dropoff_polygons")?.let { if (it != zoneDropoffPolygonsJson) { zoneDropoffPolygonsJson = it; zoneDropoffPolygons = parseZonePolygons(it) } }
                     val bMax = bundle.get("max_orders_limit_str")?.toString()?.toIntOrNull() ?: bundle.getInt("max_orders_limit", 0)
                     isExtraOrderEnabled = bundle.getBoolean("extra_order_enabled", bMax >= 3)
                     maxOrdersLimit = if (isExtraOrderEnabled || bMax >= 3) 3 else 2
