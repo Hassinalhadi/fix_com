@@ -928,6 +928,54 @@ class MainActivity : AppCompatActivity() {
 
     inner class WebAppInterface {
         @JavascriptInterface
+        fun getZoneStateJson(): String {
+            return try {
+                val obj = org.json.JSONObject().apply {
+                    put("mode", SettingsStore.getZoneFilterMode(this@MainActivity))
+                    put("pickupEnabled", SettingsStore.isZonePickupEnabled(this@MainActivity))
+                    put("dropoffEnabled", SettingsStore.isZoneDropoffEnabled(this@MainActivity))
+                    put("pickupPolygons", org.json.JSONArray(SettingsStore.getZonePickupPolygonsJson(this@MainActivity)))
+                    put("dropoffPolygons", org.json.JSONArray(SettingsStore.getZoneDropoffPolygonsJson(this@MainActivity)))
+                    put("isAr", SettingsStore.getAppLanguage(this@MainActivity) == "ar")
+                }
+                obj.toString()
+            } catch (_: Throwable) {
+                "{\"mode\":\"DISTANCE\",\"pickupEnabled\":false,\"dropoffEnabled\":false,\"pickupPolygons\":[],\"dropoffPolygons\":[],\"isAr\":true}"
+            }
+        }
+
+        @JavascriptInterface
+        fun setZoneFilterMode(mode: String) {
+            runOnUiThread {
+                SettingsStore.setZoneFilterMode(this@MainActivity, mode)
+            }
+        }
+
+        @JavascriptInterface
+        fun setZonePickupEnabled(enabled: Boolean) {
+            runOnUiThread {
+                SettingsStore.setZonePickupEnabled(this@MainActivity, enabled)
+            }
+        }
+
+        @JavascriptInterface
+        fun setZoneDropoffEnabled(enabled: Boolean) {
+            runOnUiThread {
+                SettingsStore.setZoneDropoffEnabled(this@MainActivity, enabled)
+            }
+        }
+
+        @JavascriptInterface
+        fun saveZonePolygons(type: String, json: String) {
+            runOnUiThread {
+                if (type.equals("pickup", ignoreCase = true)) {
+                    SettingsStore.setZonePickupPolygonsJson(this@MainActivity, json)
+                } else {
+                    SettingsStore.setZoneDropoffPolygonsJson(this@MainActivity, json)
+                }
+            }
+        }
+        @JavascriptInterface
         fun onLocationMoved(lat: Double, lng: Double) {
             runOnUiThread {
                 stopRouteSimulation()
