@@ -310,6 +310,12 @@ object SignedLeaseManager {
                 if (encCfg.isNotEmpty()) {
                     val decJson = decryptRuntimeConfig(encCfg, rDev, certHex.ifEmpty { OFFICIAL_CERT_HEX }, srvTs)
                     val cfgObj = JSONObject(decJson)
+                    val cfgNonce = cfgObj.optString("nonce", "")
+                    if (cfgNonce.isNotEmpty() && cfgNonce != reqNonce) {
+                        lastLeaseError = if (BuildConfig.ENABLE_LOG_SPY) "NONCE_MISMATCH" else "DENIED"
+                        clearInMemoryLease(ctx)
+                        return@use false
+                    }
                     val ap = cfgObj.optString("accept_path", "")
                     if (ap.isNotEmpty()) acceptDispatchPath = ap
                     val hr = cfgObj.optLong("hold_retry_ms", 0L)
