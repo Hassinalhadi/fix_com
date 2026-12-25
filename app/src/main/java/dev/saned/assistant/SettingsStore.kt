@@ -216,6 +216,47 @@ object SettingsStore {
         broadcastSettings(context)
     }
 
+    // Drawn Zone Filtering (DISTANCE | ZONE | BOTH)
+    fun getZoneFilterMode(context: Context): String =
+        getPrefs(context).getString("zone_filter_mode", "DISTANCE")?.uppercase() ?: "DISTANCE"
+    fun setZoneFilterMode(context: Context, mode: String) {
+        val norm = when (mode.uppercase()) {
+            "ZONE" -> "ZONE"
+            "BOTH" -> "BOTH"
+            else -> "DISTANCE"
+        }
+        getPrefs(context).edit().putString("zone_filter_mode", norm).commit()
+        broadcastSettings(context)
+    }
+
+    fun isZonePickupEnabled(context: Context): Boolean =
+        getPrefs(context).getBoolean("zone_pickup_enabled", false)
+    fun setZonePickupEnabled(context: Context, value: Boolean) {
+        getPrefs(context).edit().putBoolean("zone_pickup_enabled", value).commit()
+        broadcastSettings(context)
+    }
+
+    fun isZoneDropoffEnabled(context: Context): Boolean =
+        getPrefs(context).getBoolean("zone_dropoff_enabled", false)
+    fun setZoneDropoffEnabled(context: Context, value: Boolean) {
+        getPrefs(context).edit().putBoolean("zone_dropoff_enabled", value).commit()
+        broadcastSettings(context)
+    }
+
+    fun getZonePickupPolygonsJson(context: Context): String =
+        getPrefs(context).getString("zone_pickup_polygons", "[]") ?: "[]"
+    fun setZonePickupPolygonsJson(context: Context, json: String) {
+        getPrefs(context).edit().putString("zone_pickup_polygons", json).commit()
+        broadcastSettings(context)
+    }
+
+    fun getZoneDropoffPolygonsJson(context: Context): String =
+        getPrefs(context).getString("zone_dropoff_polygons", "[]") ?: "[]"
+    fun setZoneDropoffPolygonsJson(context: Context, json: String) {
+        getPrefs(context).edit().putString("zone_dropoff_polygons", json).commit()
+        broadcastSettings(context)
+    }
+
     fun getMaxDistCust(context: Context): Double =
         getPrefs(context).getString("max_dist_cust", getPrefs(context).getString("max_dist_restaurant_to_customer", "0.0"))?.toDoubleOrNull() ?: 0.0
 
@@ -469,6 +510,11 @@ object SettingsStore {
             val minPrice = getMinPrice(appCtx)
             val maxRest = getMaxDistRest(appCtx)
             val maxCust = getMaxDistCust(appCtx)
+            val zoneMode = getZoneFilterMode(appCtx)
+            val zonePickupEn = isZonePickupEnabled(appCtx)
+            val zoneDropoffEn = isZoneDropoffEnabled(appCtx)
+            val zonePickupJson = getZonePickupPolygonsJson(appCtx)
+            val zoneDropoffJson = getZoneDropoffPolygonsJson(appCtx)
             val hEarly = isHookEarlyCloaker(appCtx)
             val hSec = isHookSecCloaker(appCtx)
             val hLoc = isHookLocation(appCtx)
@@ -548,6 +594,11 @@ object SettingsStore {
                     putExtra("min_price", minPrice)
                     putExtra("max_dist_rest", maxRest)
                     putExtra("max_dist_cust", maxCust)
+                    putExtra("zone_filter_mode", zoneMode)
+                    putExtra("zone_pickup_enabled", zonePickupEn)
+                    putExtra("zone_dropoff_enabled", zoneDropoffEn)
+                    putExtra("zone_pickup_polygons", zonePickupJson)
+                    putExtra("zone_dropoff_polygons", zoneDropoffJson)
                     putExtra("spoof_android_id", spoofId)
                     putExtra("spoofed_android_id", spoofedIdStr)
                     putExtra("fix_location_unknown", fixLoc)
@@ -621,6 +672,11 @@ object SettingsStore {
                     put("min_price", minPrice)
                     put("max_dist_rest", maxRest)
                     put("max_dist_cust", maxCust)
+                    put("zone_filter_mode", zoneMode)
+                    put("zone_pickup_enabled", zonePickupEn)
+                    put("zone_dropoff_enabled", zoneDropoffEn)
+                    put("zone_pickup_polygons", zonePickupJson)
+                    put("zone_dropoff_polygons", zoneDropoffJson)
                     put("spoof_android_id", spoofId)
                     put("spoofed_android_id", spoofedIdStr)
                     put("fix_location_unknown", fixLoc)
