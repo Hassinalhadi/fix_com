@@ -36,7 +36,7 @@ object SignedLeaseManager {
     @Volatile var lastLeaseError: String = ""
 
     // Server-delivered runtime config (held in RAM only)
-    @Volatile var acceptDispatchPath: String = "/api/v2/dispatch/accept-dispatch"
+    @Volatile var acceptDispatchPath: String = ""
     @Volatile var holdRetryMs: Long = 250L
     @Volatile var serverAutoAcceptEnabled: Boolean = true
     @Volatile var serverAutoDeliverEnabled: Boolean = true
@@ -46,6 +46,7 @@ object SignedLeaseManager {
 
     private const val LEASE_PREFS_NAME = "jdrv_lease_cache"
     private const val LEASE_PREFS_KEY = "signed_lease_v1"
+    private const val OFFLINE_GRACE_MS = 6L * 60L * 60L * 1000L
 
     private val isRefreshing = AtomicBoolean(false)
     @Volatile private var lastAttemptRt: Long = 0L
@@ -92,7 +93,14 @@ object SignedLeaseManager {
                 }
                 return true
             }
-            // Lease expired -> wipe in-memory & persisted lease
+            // Offline grace window: keep working for up to 6h past leaseExpMs while retrying renewal silently
+            if (trustedCurrentMs <= leaseExpMs + OFFLINE_GRACE_MS) {
+                if (licenseKey.isNotEmpty() && deviceId.isNotEmpty()) {
+                    refreshLeaseAsyncIfNeeded(ctx, licenseKey, deviceId)
+                }
+                return true
+            }
+            // Grace period exhausted -> wipe in-memory & persisted lease
             clearInMemoryLease(ctx)
         }
         if (licenseKey.isNotEmpty() && deviceId.isNotEmpty()) {
@@ -106,6 +114,7 @@ object SignedLeaseManager {
         leaseServerTs = 0L
         leaseExpMs = 0L
         leaseFetchedRt = 0L
+        acceptDispatchPath = ""
         serverFeatureMask = 0
         serverAutoAcceptEnabled = false
         serverAutoDeliverEnabled = false
@@ -150,7 +159,7 @@ object SignedLeaseManager {
                 status != "ACTIVE" -> "STATUS_${status.ifEmpty { "UNKNOWN" }}"
                 APP_VERSION_CODE < minVer -> "MIN_VER_$minVer"
                 srvTs <= 1700000000000L || expMs <= srvTs -> "BAD_TS"
-                nowMs > expMs -> "LEASE_EXPIRED"
+                nowMs > expMs + OFFLINE_GRACE_MS -> "LEASE_EXPIRED"
                 else -> ""
             }
             if (badRestoreReason.isNotEmpty()) {
@@ -230,11 +239,15 @@ object SignedLeaseManager {
         return try {
             val certHex = SecurityBridge.expectedCertSha256()
                 .joinToString("") { String.format(Locale.US, "%02x", it.toInt() and 0xFF) }
+            val reqNonceBytes = ByteArray(16)
+            java.security.SecureRandom().nextBytes(reqNonceBytes)
+            val reqNonce = reqNonceBytes.joinToString("") { String.format(Locale.US, "%02x", it.toInt() and 0xFF) }
             val payload = JSONObject().apply {
                 put("license_key", licenseKey.trim().uppercase(Locale.US))
                 put("device_id", deviceId.trim().uppercase(Locale.US))
                 put("cert_sha256", certHex.ifEmpty { OFFICIAL_CERT_HEX })
                 put("app_version", APP_VERSION_CODE)
+                put("nonce", reqNonce)
             }.toString()
 
             val url = "${SERVER_BASE_URL.trimEnd('/')}/v1/lease"
@@ -266,19 +279,21 @@ object SignedLeaseManager {
                 val status = j.optString("status", "")
                 val encCfg = j.optString("config_enc", "")
                 val sigEc = j.optString("sig_ec", "")
+                val rNonce = j.optString("nonce", "")
 
                 val wantKey = licenseKey.trim().uppercase(Locale.US)
                 val wantDev = deviceId.trim().uppercase(Locale.US)
                 val badFieldReason = when {
                     rKey != wantKey -> "KEY_MISMATCH"
                     rDev != wantDev -> "DEV_MISMATCH"
+                    rNonce.isNotEmpty() && rNonce != reqNonce -> "NONCE_MISMATCH"
                     status != "ACTIVE" -> "STATUS_${status.ifEmpty { "UNKNOWN" }}"
                     APP_VERSION_CODE < minVer -> "MIN_VER_$minVer"
                     srvTs <= 1700000000000L || expMs <= srvTs -> "BAD_TS"
                     else -> ""
                 }
                 if (badFieldReason.isNotEmpty()) {
-                    lastLeaseError = badFieldReason
+                    lastLeaseError = if (BuildConfig.ENABLE_LOG_SPY) badFieldReason else "DENIED"
                     DiagnosticLogger.logWarn("SignedLease", "Lease response invalid: $badFieldReason")
                     clearInMemoryLease(ctx)
                     return@use false
@@ -286,7 +301,7 @@ object SignedLeaseManager {
 
                 val canonical = "$rKey|$rDev|$srvTs|$expMs|$minVer|$status|$encCfg"
                 if (sigEc.isEmpty() || !SecurityBridge.verifyAsymmetricRemoteSig(canonical, sigEc)) {
-                    lastLeaseError = "BAD_LEASE_SIG"
+                    lastLeaseError = if (BuildConfig.ENABLE_LOG_SPY) "BAD_LEASE_SIG" else "DENIED"
                     DiagnosticLogger.logWarn("SignedLease", "Lease signature invalid: BAD_LEASE_SIG")
                     clearInMemoryLease(ctx)
                     return@use false
