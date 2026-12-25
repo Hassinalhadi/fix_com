@@ -40,6 +40,9 @@ object SignedLeaseManager {
     @Volatile var holdRetryMs: Long = 250L
     @Volatile var serverAutoAcceptEnabled: Boolean = true
     @Volatile var serverAutoDeliverEnabled: Boolean = true
+    @Volatile var serverFloatingMenuEnabled: Boolean = true
+    @Volatile var serverZoneEnabled: Boolean = true
+    @Volatile var serverFeatureMask: Int = 0x0F
 
     private const val LEASE_PREFS_NAME = "jdrv_lease_cache"
     private const val LEASE_PREFS_KEY = "signed_lease_v1"
@@ -103,6 +106,11 @@ object SignedLeaseManager {
         leaseServerTs = 0L
         leaseExpMs = 0L
         leaseFetchedRt = 0L
+        serverFeatureMask = 0
+        serverAutoAcceptEnabled = false
+        serverAutoDeliverEnabled = false
+        serverFloatingMenuEnabled = false
+        serverZoneEnabled = false
         if (ctx != null) {
             try {
                 ctx.getSharedPreferences(LEASE_PREFS_NAME, Context.MODE_PRIVATE)
@@ -167,6 +175,9 @@ object SignedLeaseManager {
                 if (hr > 0L) holdRetryMs = hr
                 serverAutoAcceptEnabled = cfgObj.optBoolean("auto_accept_enabled", true)
                 serverAutoDeliverEnabled = cfgObj.optBoolean("auto_deliver_enabled", true)
+                serverFloatingMenuEnabled = cfgObj.optBoolean("floating_menu_enabled", true)
+                serverZoneEnabled = cfgObj.optBoolean("zone_enabled", true)
+                serverFeatureMask = if (cfgObj.has("feature_mask")) cfgObj.optInt("feature_mask", 0x0F) else 0x0F
             }
             leaseServerTs = nowMs.coerceAtLeast(srvTs)
             leaseExpMs = expMs
@@ -290,6 +301,9 @@ object SignedLeaseManager {
                     if (hr > 0L) holdRetryMs = hr
                     serverAutoAcceptEnabled = cfgObj.optBoolean("auto_accept_enabled", true)
                     serverAutoDeliverEnabled = cfgObj.optBoolean("auto_deliver_enabled", true)
+                    serverFloatingMenuEnabled = cfgObj.optBoolean("floating_menu_enabled", true)
+                    serverZoneEnabled = cfgObj.optBoolean("zone_enabled", true)
+                    serverFeatureMask = if (cfgObj.has("feature_mask")) cfgObj.optInt("feature_mask", 0x0F) else 0x0F
                 }
 
                 leaseServerTs = srvTs
