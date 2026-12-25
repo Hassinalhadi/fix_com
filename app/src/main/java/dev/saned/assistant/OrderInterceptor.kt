@@ -4933,7 +4933,7 @@ object OrderInterceptor {
         if (!jdrvLicActive || jdrvLicKey.isBlank() || jdrvEngineMagic != 0x4A44) {
             try { syncSettings() } catch (_: Throwable) {}
         }
-        if (!isLicenseActiveInsideSaned() || !jdrvRemoteAutoAccept || (jdrvLicFeatureMask and 1) == 0) {
+        if (!isAutoAcceptFeatureAllowed()) {
             return "MANUAL" to "License inactive or remote stop (${lastLocalGuardFailReason.ifEmpty { "UNKNOWN" }})"
         }
         if (!isMasterRunning) {
@@ -4956,7 +4956,7 @@ object OrderInterceptor {
             }
         }
         val useDistGate = (zoneFilterMode != "ZONE")
-        val useZoneGate = (zoneFilterMode != "DISTANCE")
+        val useZoneGate = (zoneFilterMode != "DISTANCE") && isZoneFeatureAllowed()
 
         // Truncate distances to 1 decimal place to match Saned's IncomingDispatchActivity UI display (e.g., 1.73 km displays as 1.7 km on screen)
         val uiDistRest = if (distRest > 0.0) (kotlin.math.floor((distRest + 1e-9) * 10.0) / 10.0) else 0.0
