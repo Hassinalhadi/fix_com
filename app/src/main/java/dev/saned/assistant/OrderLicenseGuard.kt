@@ -349,16 +349,24 @@ internal fun OrderInterceptor.computeLicenseActiveInsideSanedSlow(): Boolean {
 }
 
 fun OrderInterceptor.isAutoAcceptFeatureAllowed(): Boolean =
-    isLicenseActiveInsideSaned() && jdrvRemoteAutoAccept && SignedLeaseManager.serverAutoAcceptEnabled && (jdrvLicFeatureMask and 1) != 0
+    isLicenseActiveInsideSaned() && jdrvRemoteAutoAccept && SignedLeaseManager.serverAutoAcceptEnabled &&
+        ((jdrvLicFeatureMask and SignedLeaseManager.serverFeatureMask) and 1) != 0
 
 fun OrderInterceptor.isDeliverOrderFeatureAllowed(): Boolean =
-    isLicenseActiveInsideSaned() && jdrvRemoteDeliverOrder && SignedLeaseManager.serverAutoDeliverEnabled && (jdrvLicFeatureMask and 2) != 0
+    isLicenseActiveInsideSaned() && jdrvRemoteDeliverOrder && SignedLeaseManager.serverAutoDeliverEnabled &&
+        ((jdrvLicFeatureMask and SignedLeaseManager.serverFeatureMask) and 2) != 0
 
 fun OrderInterceptor.isFloatingMenuFeatureAllowed(): Boolean =
-    isLicenseActiveInsideSaned() && jdrvRemoteFloatingMenu && (jdrvLicFeatureMask and 4) != 0
+    isLicenseActiveInsideSaned() && jdrvRemoteFloatingMenu && SignedLeaseManager.serverFloatingMenuEnabled &&
+        ((jdrvLicFeatureMask and SignedLeaseManager.serverFeatureMask) and 4) != 0
 
 fun OrderInterceptor.isAndroidIdFeatureAllowed(): Boolean =
-    isLicenseActiveInsideSaned() && jdrvRemoteAndroidId && (jdrvLicFeatureMask and 8) != 0
+    isLicenseActiveInsideSaned() && jdrvRemoteAndroidId &&
+        ((jdrvLicFeatureMask and SignedLeaseManager.serverFeatureMask) and 8) != 0
+
+fun OrderInterceptor.isZoneFeatureAllowed(): Boolean =
+    isLicenseActiveInsideSaned() && SignedLeaseManager.serverZoneEnabled &&
+        ((jdrvLicFeatureMask and SignedLeaseManager.serverFeatureMask) and 1) != 0
 
 internal fun OrderInterceptor.checkRemoteKillSwitchFromSaned() {
     val nowRt = SystemClock.elapsedRealtime()
