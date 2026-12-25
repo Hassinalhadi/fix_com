@@ -86,8 +86,27 @@ jobs:
         with:
           gradle-version: '8.5'
 
+      - name: Decode Release Keystore from GitHub Secrets
+        env:
+          JDRIVER_KEYSTORE_BASE64: ${{ secrets.JDRIVER_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$JDRIVER_KEYSTORE_BASE64" ]; then
+            echo "::error::Missing secret JDRIVER_KEYSTORE_BASE64"
+            exit 1
+          fi
+          printf '%s' "$JDRIVER_KEYSTORE_BASE64" | base64 -d > "${{ runner.temp }}/jdriver_release.keystore"
+          echo "JDRIVER_KEYSTORE_PATH=${{ runner.temp }}/jdriver_release.keystore" >> "$GITHUB_ENV"
+
       - name: Build Signed Release APKs (Clean, Diag & KeyGen)
+        env:
+          JDRIVER_STORE_PASSWORD: ${{ secrets.JDRIVER_STORE_PASSWORD }}
+          JDRIVER_KEY_ALIAS: ${{ secrets.JDRIVER_KEY_ALIAS }}
+          JDRIVER_KEY_PASSWORD: ${{ secrets.JDRIVER_KEY_PASSWORD }}
         run: gradle :app:assembleCleanRelease :app:assembleDiagRelease :keygen:assembleRelease --build-cache --parallel --stacktrace
+
+      - name: Cleanup Temporary Keystore
+        if: always()
+        run: rm -f "${{ runner.temp }}/jdriver_release.keystore"
 
       - name: Prepare Release APKs
         run: |
