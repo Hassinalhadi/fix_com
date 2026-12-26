@@ -193,8 +193,9 @@ internal fun MainActivity.buildZoneTabView(): FrameLayout {
 
                 L.tileLayer('https://mt{s}.google.com/vt/lyrs=m&hl=$mapLang&x={x}&y={y}&z={z}', {
                     subdomains: ['0', '1', '2', '3'],
-                    updateWhenIdle: true,
-                    keepBuffer: 2,
+                    updateWhenIdle: false,
+                    updateWhenZooming: true,
+                    keepBuffer: 4,
                     maxZoom: 20
                 }).addTo(map);
 
