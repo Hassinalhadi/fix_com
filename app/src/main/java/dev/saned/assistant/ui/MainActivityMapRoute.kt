@@ -500,7 +500,6 @@ internal fun MainActivity.createLocationMapCard(parentScroll: ScrollView? = null
     }
 
     mapWebView = WebView(this).apply {
-        setLayerType(View.LAYER_TYPE_HARDWARE, null)
         settings.cacheMode = WebSettings.LOAD_DEFAULT
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
@@ -1802,15 +1801,15 @@ internal fun MainActivity.setupGoogleMapWebView() {
 
                 var map = L.map('map', { zoomControl: true, doubleClickZoom: false, rotate: true, touchRotate: true, rotateControl: { closeOnZeroBearing: true, visualizePitch: false }, bearing: 0 }).setView([pt1Lat, pt1Lng], 14);
 
-                var googleRoadmap = L.tileLayer('https://mt{s}.google.com/vt/lyrs=m&hl=$mapLang&x={x}&y={y}&z={z}', { subdomains: ['0','1','2','3'], updateWhenIdle: true, keepBuffer: 2,
+                var googleRoadmap = L.tileLayer('https://mt{s}.google.com/vt/lyrs=m&hl=$mapLang&x={x}&y={y}&z={z}', { subdomains: ['0','1','2','3'], updateWhenIdle: false, updateWhenZooming: true, keepBuffer: 4,
                     maxZoom: 21,
                     attribution: 'Google Maps'
                 });
-                var googleHybrid = L.tileLayer('https://mt{s}.google.com/vt/lyrs=y&hl=$mapLang&x={x}&y={y}&z={z}', { subdomains: ['0','1','2','3'], updateWhenIdle: true, keepBuffer: 2,
+                var googleHybrid = L.tileLayer('https://mt{s}.google.com/vt/lyrs=y&hl=$mapLang&x={x}&y={y}&z={z}', { subdomains: ['0','1','2','3'], updateWhenIdle: false, updateWhenZooming: true, keepBuffer: 4,
                     maxZoom: 21,
                     attribution: 'Google Satellite'
                 });
-                var googleTraffic = L.tileLayer('https://mt{s}.google.com/vt/lyrs=m,traffic&hl=$mapLang&x={x}&y={y}&z={z}', { subdomains: ['0','1','2','3'], updateWhenIdle: true, keepBuffer: 2,
+                var googleTraffic = L.tileLayer('https://mt{s}.google.com/vt/lyrs=m,traffic&hl=$mapLang&x={x}&y={y}&z={z}', { subdomains: ['0','1','2','3'], updateWhenIdle: false, updateWhenZooming: true, keepBuffer: 4,
                     maxZoom: 21,
                     attribution: 'Google Traffic'
                 });
