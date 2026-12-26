@@ -614,33 +614,13 @@ class MainActivity : AppCompatActivity() {
 
         if (tabIndex == 0) refreshOrdersLogUI()
         if (BuildConfig.ENABLE_LOG_SPY && tabIndex == 2) refreshDiagLogsUI(force = true)
-        if (::mapWebView.isInitialized) {
-            if (tabIndex == 3) {
-                try {
-                    mapWebView.resumeTimers()
-                    mapWebView.onResume()
-                } catch (_: Throwable) {}
-                mapWebView.evaluateJavascript("if(window.invalidateMapSize) window.invalidateMapSize();", null)
-            } else {
-                try {
-                    mapWebView.onPause()
-                    mapWebView.pauseTimers()
-                } catch (_: Throwable) {}
-            }
+        if (::mapWebView.isInitialized && tabIndex == 3) {
+            try { mapWebView.onResume() } catch (_: Throwable) {}
+            mapWebView.evaluateJavascript("if(window.invalidateMapSize) window.invalidateMapSize();", null)
         }
-        if (::zoneMapWebView.isInitialized) {
-            if (tabIndex == 4) {
-                try {
-                    zoneMapWebView.resumeTimers()
-                    zoneMapWebView.onResume()
-                } catch (_: Throwable) {}
-                zoneMapWebView.evaluateJavascript("if(window.invalidateZoneMapSize) window.invalidateZoneMapSize();", null)
-            } else {
-                try {
-                    zoneMapWebView.onPause()
-                    zoneMapWebView.pauseTimers()
-                } catch (_: Throwable) {}
-            }
+        if (::zoneMapWebView.isInitialized && tabIndex == 4) {
+            try { zoneMapWebView.onResume() } catch (_: Throwable) {}
+            zoneMapWebView.evaluateJavascript("if(window.invalidateZoneMapSize) window.invalidateZoneMapSize();", null)
         }
         requestMaxDisplayRefreshRate()
     }
