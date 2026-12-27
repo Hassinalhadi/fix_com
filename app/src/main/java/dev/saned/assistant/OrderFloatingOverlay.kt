@@ -1228,11 +1228,11 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
                 if (isAr) {
                     "🚀 قبول تلقائي : " + (if (isAutoAccept) "ON ✅" else "OFF ❌")
                 } else {
-                    "🚀 Auto accept : " + (if (isAutoAccept) "ON ✅" else "OFF ❌")
+                    "🚀 Auto Accept : " + (if (isAutoAccept) "ON ✅" else "OFF ❌")
                 }
             },
             stateProvider = { isAutoAccept },
-            activeColor = "#B91C1C"
+            activeColor = "#059669"
         ) {
             isAutoAccept = !isAutoAccept
             SettingsStore.setAutoAccept(activity, isAutoAccept)
