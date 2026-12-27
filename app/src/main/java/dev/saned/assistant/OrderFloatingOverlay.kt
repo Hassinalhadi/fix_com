@@ -359,8 +359,48 @@ internal fun OrderInterceptor.refreshFloatingAppOrdersIfVisible() {
 internal fun OrderInterceptor.getFloatingIconBitmap(): android.graphics.Bitmap? {
     cachedFloatingBitmap?.let { if (!it.isRecycled) return it }
     return try {
-        val bytes = Base64.decode(FLOATING_ICON_B64, Base64.DEFAULT)
-        val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        val size = 160
+        val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bmp)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        val cx = size / 2f
+        val cy = size / 2f
+
+        // Dark rounded square background
+        paint.style = android.graphics.Paint.Style.FILL
+        paint.color = android.graphics.Color.parseColor("#110708")
+        canvas.drawRoundRect(android.graphics.RectF(4f, 4f, size - 4f, size - 4f), 34f, 34f, paint)
+
+        // Outer soft glow ring
+        paint.style = android.graphics.Paint.Style.STROKE
+        paint.strokeWidth = 6f
+        paint.color = android.graphics.Color.parseColor("#55EF4444")
+        canvas.drawCircle(cx, cy, 48f, paint)
+
+        // Crisp outer aim ring
+        paint.strokeWidth = 7f
+        paint.color = android.graphics.Color.parseColor("#EF4444")
+        canvas.drawCircle(cx, cy, 46f, paint)
+
+        // Inner aim ring
+        paint.strokeWidth = 5f
+        paint.color = android.graphics.Color.parseColor("#DC2626")
+        canvas.drawCircle(cx, cy, 24f, paint)
+
+        // Four crosshair ticks
+        paint.strokeCap = android.graphics.Paint.Cap.ROUND
+        paint.strokeWidth = 7f
+        paint.color = android.graphics.Color.parseColor("#EF4444")
+        canvas.drawLine(cx, cy - 60f, cx, cy - 30f, paint) // top
+        canvas.drawLine(cx, cy + 30f, cx, cy + 60f, paint) // bottom
+        canvas.drawLine(cx - 60f, cy, cx - 30f, cy, paint) // left
+        canvas.drawLine(cx + 30f, cy, cx + 60f, cy, paint) // right
+
+        // Center dot
+        paint.style = android.graphics.Paint.Style.FILL
+        paint.color = android.graphics.Color.parseColor("#FF2E2E")
+        canvas.drawCircle(cx, cy, 8f, paint)
+
         cachedFloatingBitmap = bmp
         bmp
     } catch (_: Throwable) {
@@ -644,8 +684,8 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
             background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.RECTANGLE
                 cornerRadius = 18f * density
-                setColor(android.graphics.Color.parseColor("#0F172A"))
-                setStroke(dp(1.2f), android.graphics.Color.parseColor("#334155"))
+                setColor(android.graphics.Color.parseColor("#120708"))
+                setStroke(dp(1.5f), android.graphics.Color.parseColor("#B91C1C"))
             }
         }
 
@@ -692,7 +732,7 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
             setPadding(dp(9f), dp(5f), dp(9f), dp(5f))
             background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = 8f * density
-                setColor(android.graphics.Color.parseColor("#1E293B"))
+                setColor(android.graphics.Color.parseColor("#1D0D0F"))
                 setStroke(dp(1f), android.graphics.Color.parseColor("#475569"))
             }
             layoutParams = android.widget.LinearLayout.LayoutParams(
@@ -719,7 +759,7 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
             setPadding(dp(9f), dp(5f), dp(9f), dp(5f))
             background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = 8f * density
-                setColor(android.graphics.Color.parseColor("#1E293B"))
+                setColor(android.graphics.Color.parseColor("#1D0D0F"))
             }
             setOnClickListener { dialog.dismiss() }
         }
@@ -759,8 +799,8 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
                         setTextColor(android.graphics.Color.parseColor("#93C5FD"))
                         background = android.graphics.drawable.GradientDrawable().apply {
                             cornerRadius = 8f * density
-                            setColor(android.graphics.Color.parseColor("#1E293B"))
-                            setStroke(dp(1f), android.graphics.Color.parseColor("#3B82F6"))
+                            setColor(android.graphics.Color.parseColor("#1D0D0F"))
+                            setStroke(dp(1f), android.graphics.Color.parseColor("#DC2626"))
                         }
                     }
                 }
@@ -795,7 +835,7 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
                 setPadding(dp(12f), dp(12f), dp(12f), dp(12f))
                 background = android.graphics.drawable.GradientDrawable().apply {
                     cornerRadius = 10f * density
-                    setColor(android.graphics.Color.parseColor("#1E293B"))
+                    setColor(android.graphics.Color.parseColor("#1D0D0F"))
                     setStroke(dp(1f), android.graphics.Color.parseColor("#475569"))
                 }
                 layoutParams = android.widget.LinearLayout.LayoutParams(
@@ -824,7 +864,7 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
                 background = android.graphics.drawable.GradientDrawable().apply {
                     cornerRadius = 10f * density
                     setColor(android.graphics.Color.parseColor("#090D16"))
-                    setStroke(dp(1f), android.graphics.Color.parseColor("#334155"))
+                    setStroke(dp(1f), android.graphics.Color.parseColor("#5C1B1E"))
                 }
                 layoutParams = android.widget.LinearLayout.LayoutParams(
                     android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
@@ -1030,7 +1070,7 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
                 setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
                 background = android.graphics.drawable.GradientDrawable().apply {
                     cornerRadius = 10f * density
-                    setColor(android.graphics.Color.parseColor("#2563EB"))
+                    setColor(android.graphics.Color.parseColor("#DC2626"))
                 }
                 layoutParams = android.widget.LinearLayout.LayoutParams(
                     android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
@@ -1115,7 +1155,7 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
                 setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
                 background = android.graphics.drawable.GradientDrawable().apply {
                     cornerRadius = 10f * density
-                    setColor(android.graphics.Color.parseColor("#0284C7"))
+                    setColor(android.graphics.Color.parseColor("#991B1B"))
                 }
                 setOnClickListener {
                     dialog.dismiss()
@@ -1169,8 +1209,8 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
                     setTextColor(android.graphics.Color.WHITE)
                     background = android.graphics.drawable.GradientDrawable().apply {
                         cornerRadius = 10f * density
-                        setColor(android.graphics.Color.parseColor(if (on) activeColor else "#1E293B"))
-                        setStroke(dp(1f), android.graphics.Color.parseColor(if (on) "#34D399" else "#334155"))
+                        setColor(android.graphics.Color.parseColor(if (on) activeColor else "#1A0C0E"))
+                        setStroke(dp(1f), android.graphics.Color.parseColor(if (on) "#F87171" else "#5C1B1E"))
                     }
                 }
                 refreshLook()
@@ -1186,13 +1226,13 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
         card.addView(makeToggleBtn(
             labelProvider = {
                 if (isAr) {
-                    "🚀 قبول تلقائي فوري (0.0ms) : " + (if (isAutoAccept) "مفعل ✅" else "متوقف ❌")
+                    "🚀 قبول تلقائي : " + (if (isAutoAccept) "ON ✅" else "OFF ❌")
                 } else {
-                    "🚀 Instant Auto-Accept (0.0ms) : " + (if (isAutoAccept) "ON ✅" else "OFF ❌")
+                    "🚀 Auto accept : " + (if (isAutoAccept) "ON ✅" else "OFF ❌")
                 }
             },
             stateProvider = { isAutoAccept },
-            activeColor = "#059669"
+            activeColor = "#B91C1C"
         ) {
             isAutoAccept = !isAutoAccept
             SettingsStore.setAutoAccept(activity, isAutoAccept)
@@ -1203,9 +1243,9 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
         card.addView(makeToggleBtn(
             labelProvider = {
                 if (isAr) {
-                    "🛡️ رفض تلقائي لغير المطابق : " + (if (isAutoReject) "مفعل ✅" else "متوقف ❌")
+                    "🛡️ رفض تلقائي : " + (if (isAutoReject) "ON ✅" else "OFF ❌")
                 } else {
-                    "🛡️ Auto-Reject Unmatched : " + (if (isAutoReject) "ON ✅" else "OFF ❌")
+                    "🛡️ Auto Reject : " + (if (isAutoReject) "ON ✅" else "OFF ❌")
                 }
             },
             stateProvider = { isAutoReject },
@@ -1249,7 +1289,7 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
             background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = 10f * density
                 setColor(android.graphics.Color.parseColor("#0F172A"))
-                setStroke(dp(1f), android.graphics.Color.parseColor("#334155"))
+                setStroke(dp(1f), android.graphics.Color.parseColor("#5C1B1E"))
             }
             val lp = android.widget.LinearLayout.LayoutParams(
                 android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
@@ -1284,7 +1324,7 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
             }
             btnToggleRecentOrders.background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = 10f * density
-                setColor(android.graphics.Color.parseColor(if (isPopupRecentOrdersExpanded) "#0284C7" else "#1E293B"))
+                setColor(android.graphics.Color.parseColor(if (isPopupRecentOrdersExpanded) "#991B1B" else "#1D0D0F"))
                 setStroke(dp(1f), android.graphics.Color.parseColor(if (isPopupRecentOrdersExpanded) "#38BDF8" else "#334155"))
             }
             recentOrdersListContainer.visibility = if (isPopupRecentOrdersExpanded) View.VISIBLE else View.GONE
@@ -1309,7 +1349,7 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
                     setPadding(dp(8f), dp(6f), dp(8f), dp(6f))
                     background = android.graphics.drawable.GradientDrawable().apply {
                         cornerRadius = 8f * density
-                        setColor(android.graphics.Color.parseColor("#1E293B"))
+                        setColor(android.graphics.Color.parseColor("#1D0D0F"))
                         setStroke(dp(1f), android.graphics.Color.parseColor(if (ord.isMissedOrRejected) "#7F1D1D" else "#065F46"))
                     }
                     val itemLp = android.widget.LinearLayout.LayoutParams(
@@ -1534,7 +1574,7 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
                     setPadding(dp(8f), dp(5f), dp(8f), dp(5f))
                     background = android.graphics.drawable.GradientDrawable().apply {
                         cornerRadius = 6f * density
-                        setColor(android.graphics.Color.parseColor("#2563EB"))
+                        setColor(android.graphics.Color.parseColor("#DC2626"))
                     }
                     layoutParams = android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                         setMargins(0, 0, dp(4f), 0)
@@ -1604,8 +1644,8 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
             setPadding(dp(9f), dp(7f), dp(9f), dp(8f))
             background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = 11f * density
-                setColor(android.graphics.Color.parseColor("#1E293B"))
-                setStroke(dp(1f), android.graphics.Color.parseColor("#334155"))
+                setColor(android.graphics.Color.parseColor("#1D0D0F"))
+                setStroke(dp(1f), android.graphics.Color.parseColor("#5C1B1E"))
             }
             val lp = android.widget.LinearLayout.LayoutParams(
                 android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
@@ -1642,8 +1682,8 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
                 setPadding(dp(5f), dp(6f), dp(5f), dp(6f))
                 background = android.graphics.drawable.GradientDrawable().apply {
                     cornerRadius = 7f * density
-                    setColor(android.graphics.Color.parseColor("#0F172A"))
-                    setStroke(dp(1f), android.graphics.Color.parseColor("#475569"))
+                    setColor(android.graphics.Color.parseColor("#110708"))
+                    setStroke(dp(1f), android.graphics.Color.parseColor("#7F1D1D"))
                 }
                 layoutParams = android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                     setMargins(dp(2.5f), 0, dp(2.5f), 0)
@@ -1651,12 +1691,10 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
             }
         }
 
-        val edtMinPrice = makeFilterInput(if (isAr) "السعر" else "Price", minOrderPrice)
         val edtMaxRest = makeFilterInput(if (isAr) "المطعم" else "Pickup", maxDistToRestaurant)
         val edtMaxCust = makeFilterInput(if (isAr) "العميل" else "Customer", maxDistCustomer)
 
         fun applyTypedFiltersImmediately() {
-            minOrderPrice = edtMinPrice.text.toString().trim().toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
             maxDistToRestaurant = edtMaxRest.text.toString().trim().toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
             maxDistCustomer = edtMaxCust.text.toString().trim().toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
             pushQuickSettingsUpdateToProvider(activity)
@@ -1671,11 +1709,9 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
                 mainHandler.postDelayed(debouncedFilterSave, 350L)
             }
         }
-        edtMinPrice.addTextChangedListener(liveFilterWatcher)
         edtMaxRest.addTextChangedListener(liveFilterWatcher)
         edtMaxCust.addTextChangedListener(liveFilterWatcher)
 
-        inputsRow.addView(edtMinPrice)
         inputsRow.addView(edtMaxRest)
         inputsRow.addView(edtMaxCust)
         filtersBox.addView(inputsRow)
@@ -1689,7 +1725,7 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
             setPadding(dp(8f), dp(7.5f), dp(8f), dp(7.5f))
             background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = 8f * density
-                setColor(android.graphics.Color.parseColor("#2563EB"))
+                setColor(android.graphics.Color.parseColor("#991B1B"))
             }
             val lp = android.widget.LinearLayout.LayoutParams(
                 android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
@@ -1720,7 +1756,7 @@ internal fun OrderInterceptor.showFloatingQuickControlDialog(activity: Activity,
             setPadding(dp(10f), dp(8.5f), dp(10f), dp(8.5f))
             background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = 10f * density
-                setColor(android.graphics.Color.parseColor("#2563EB"))
+                setColor(android.graphics.Color.parseColor("#DC2626"))
             }
             setOnClickListener {
                 dialog.dismiss()
