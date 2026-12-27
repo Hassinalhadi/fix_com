@@ -4955,8 +4955,18 @@ object OrderInterceptor {
                 failedReasons.add("Price ($fmtP SAR) < min ($minOrderPrice SAR)")
             }
         }
-        val useDistGate = (zoneFilterMode != "ZONE")
-        val useZoneGate = (zoneFilterMode != "DISTANCE") && isZoneFeatureAllowed()
+        val hasEnabledPickupZone = zonePickupEnabled && zonePickupPolygons.isNotEmpty()
+        val hasEnabledDropoffZone = zoneDropoffEnabled && zoneDropoffPolygons.isNotEmpty()
+        val hasAnyEnabledZone = (hasEnabledPickupZone || hasEnabledDropoffZone) && isZoneFeatureAllowed()
+        // Fail-safe: if user leaves mode on ZONE/BOTH after disabling or clearing zones,
+        // fall back cleanly to DISTANCE mode so Auto-Accept & Auto-Reject never deadlock.
+        val effectiveMode = if ((zoneFilterMode == "ZONE" || zoneFilterMode == "BOTH") && !hasAnyEnabledZone) {
+            "DISTANCE"
+        } else {
+            zoneFilterMode
+        }
+        val useDistGate = (effectiveMode != "ZONE")
+        val useZoneGate = (effectiveMode != "DISTANCE") && hasAnyEnabledZone
 
         // Truncate distances to 1 decimal place to match Saned's IncomingDispatchActivity UI display (e.g., 1.73 km displays as 1.7 km on screen)
         val uiDistRest = if (distRest > 0.0) (kotlin.math.floor((distRest + 1e-9) * 10.0) / 10.0) else 0.0
@@ -5020,11 +5030,8 @@ object OrderInterceptor {
             return "DRY_RUN" to "All gates passed (Dry-Run)"
         }
 
-        val hasActiveDistGate = (zoneFilterMode != "ZONE") && (maxDistToRestaurant > 0.0 || maxDistCustomer > 0.0)
-        val hasActiveZoneGate = (zoneFilterMode != "DISTANCE") && (
-            (zonePickupEnabled && zonePickupPolygons.isNotEmpty()) ||
-            (zoneDropoffEnabled && zoneDropoffPolygons.isNotEmpty())
-        )
+        val hasActiveDistGate = useDistGate && (maxDistToRestaurant > 0.0 || maxDistCustomer > 0.0)
+        val hasActiveZoneGate = useZoneGate && hasAnyEnabledZone
         if (isAutoAccept && !hasActiveDistGate && !hasActiveZoneGate) {
             return "MANUAL" to "Auto-accept blocked: set distance limit or draw & enable a zone first"
         }
