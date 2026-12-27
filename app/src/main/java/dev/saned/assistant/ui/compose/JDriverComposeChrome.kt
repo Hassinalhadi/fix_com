@@ -233,25 +233,6 @@ fun JDriverBottomNavBar(
                     )
                 )
                 NavigationBarItem(
-                    selected = selectedTab == 1,
-                    onClick = { onSelectTab(1) },
-                    icon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
-                    label = {
-                        Text(
-                            text = if (isAr) "الإعدادات" else "Settings",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp
-                        )
-                    },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = Color(0xFFD97706),
-                        selectedTextColor = Color(0xFFD97706),
-                        indicatorColor = Color(0xFFFEF3C7),
-                        unselectedIconColor = Color(0xFF64748B),
-                        unselectedTextColor = Color(0xFF64748B)
-                    )
-                )
-                NavigationBarItem(
                     selected = selectedTab == 4,
                     onClick = { onSelectTab(4) },
                     icon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
@@ -266,6 +247,25 @@ fun JDriverBottomNavBar(
                         selectedIconColor = Color(0xFF7C3AED),
                         selectedTextColor = Color(0xFF7C3AED),
                         indicatorColor = Color(0xFFEDE9FE),
+                        unselectedIconColor = Color(0xFF64748B),
+                        unselectedTextColor = Color(0xFF64748B)
+                    )
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 1,
+                    onClick = { onSelectTab(1) },
+                    icon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
+                    label = {
+                        Text(
+                            text = if (isAr) "الإعدادات" else "Settings",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
+                    },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = Color(0xFFD97706),
+                        selectedTextColor = Color(0xFFD97706),
+                        indicatorColor = Color(0xFFFEF3C7),
                         unselectedIconColor = Color(0xFF64748B),
                         unselectedTextColor = Color(0xFF64748B)
                     )
