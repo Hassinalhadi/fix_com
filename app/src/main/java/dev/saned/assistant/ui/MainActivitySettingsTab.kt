@@ -866,10 +866,12 @@ internal fun MainActivity.createFiltersCard(): CardView {
             "⏳ زر القبول المعلّق العائم (إعادة المحاولة عند قيد 20 دقيقة)",
             "⏳ Floating Hold-Accept Button (Auto-Retry on 20-Min Limit)"
         )
-        textSize = 14f
+        textSize = 14.5f
+        typeface = Typeface.DEFAULT_BOLD
         setTextColor(Color.parseColor("#0F172A"))
+        gravity = Gravity.CENTER_VERTICAL
         isChecked = SettingsStore.isFloatingHoldAcceptEnabled(_act)
-        setPadding(8, 12, 8, 12)
+        setPadding(12, 18, 12, 18)
         setOnCheckedChangeListener { _, isChecked ->
             if (!isReloadingSettingsUi) {
                 lastManualToggleMs = System.currentTimeMillis()
